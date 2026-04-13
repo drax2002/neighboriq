@@ -8,9 +8,23 @@ import {
   StartedPostgreSqlContainer,
 } from '@testcontainers/postgresql';
 import { join } from 'path';
+import { MailService } from '../src/auth/mail.service';
+
+type SignUpResponse = {
+  message: string;
+};
 
 type AuthResponse = {
   accessToken: string;
+};
+
+type MessageResponse = {
+  message: string;
+};
+
+type ErrorResponse = {
+  message: string;
+  statusCode: number;
 };
 
 type DbUserRow = {
@@ -36,6 +50,12 @@ describe('Auth (e2e)', () => {
   let httpServer: App | undefined;
   let postgresContainer: StartedPostgreSqlContainer | undefined;
   let createdAccessToken: string;
+  let emailConfirmationToken: string;
+
+  const sendConfirmationEmail = jest.fn<Promise<void>, [string, string]>();
+  const mailServiceMock: Pick<MailService, 'sendConfirmationEmail'> = {
+    sendConfirmationEmail,
+  };
 
   const uniqueEmail = `user-${Date.now()}@example.com`;
   const signUpPayload = {
@@ -48,7 +68,6 @@ describe('Auth (e2e)', () => {
   jest.setTimeout(120000);
 
   beforeAll(async () => {
-    // First pull/start can be slow; explicit logs make startup stage visible.
     console.log('[e2e] Starting PostgreSQL test container...');
     const containerBuilder = new PostgreSqlContainer('postgres:16-alpine')
       .withDatabase('neighbour_iq_test')
@@ -69,7 +88,10 @@ describe('Auth (e2e)', () => {
     const { AppModule } = await import('../src/app.module');
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(MailService)
+      .useValue(mailServiceMock)
+      .compile();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -101,38 +123,132 @@ describe('Auth (e2e)', () => {
     }
   });
 
-  it('creates user successfully and persists in DB', async () => {
+  beforeEach(() => {
+    sendConfirmationEmail.mockReset();
+    sendConfirmationEmail.mockResolvedValue(undefined);
+  });
+
+  it('creates user, stores confirmation details, and sends email confirmation', async () => {
     const response = await request(httpServer!)
       .post('/auth/sign-up')
       .send(signUpPayload)
       .expect(201);
 
-    const body = response.body as AuthResponse;
-    expect(body.accessToken).toBeDefined();
+    const body = response.body as SignUpResponse;
+    expect(body.message).toBe('User created. Please confirm your email.');
 
     const users = await dataSource!.query<DbUserRow[]>(
       'SELECT name, email, password, "isEmailConfirmed", "emailConfirmationToken", "emailConfirmationExpires" FROM users WHERE email = $1',
       [signUpPayload.email],
     );
     expect(users).toHaveLength(1);
+
     const user = users[0];
     if (!user) {
       throw new Error('Expected user to be persisted');
     }
+
     expect(user.name).toBe(signUpPayload.name);
     expect(user.email).toBe(signUpPayload.email);
     expect(user.password).not.toBe(signUpPayload.password);
     expect(user.isEmailConfirmed).toBe(false);
-    expect(user).toHaveProperty('emailConfirmationToken');
-    expect(user).toHaveProperty('emailConfirmationExpires');
+    expect(user.emailConfirmationToken).toEqual(expect.any(String));
+    expect(user.emailConfirmationExpires).toBeTruthy();
+    expect(user.emailConfirmationExpires!.getTime()).toBeGreaterThan(
+      Date.now(),
+    );
+
+    emailConfirmationToken = user.emailConfirmationToken!;
+
+    expect(sendConfirmationEmail).toHaveBeenCalledTimes(1);
+    expect(sendConfirmationEmail).toHaveBeenCalledWith(
+      signUpPayload.email,
+      emailConfirmationToken,
+    );
+  });
+
+  it('rejects duplicate sign-up requests', async () => {
+    const response = await request(httpServer!)
+      .post('/auth/sign-up')
+      .send(signUpPayload)
+      .expect(400);
+
+    const body = response.body as ErrorResponse;
+    expect(body.statusCode).toBe(400);
+    expect(body.message).toBe('Email already registered');
+    expect(sendConfirmationEmail).not.toHaveBeenCalled();
+  });
+
+  it('rejects sign-in before email confirmation', async () => {
+    const response = await request(httpServer!)
+      .post('/auth/sign-in')
+      .send({
+        email: signUpPayload.email,
+        password: signUpPayload.password,
+      })
+      .expect(401);
+
+    const body = response.body as ErrorResponse;
+    expect(body.statusCode).toBe(401);
+    expect(body.message).toBe('Confirm your email address');
+  });
+
+  it('rejects email confirmation with an invalid token', async () => {
+    const response = await request(httpServer!)
+      .get('/auth/confirm-email')
+      .query({ token: 'invalid-token' })
+      .expect(400);
+
+    const body = response.body as ErrorResponse;
+    expect(body.statusCode).toBe(400);
+    expect(body.message).toBe('Invalid token');
+  });
+
+  it('rejects email confirmation with an expired token', async () => {
+    await dataSource!.query(
+      'UPDATE users SET "emailConfirmationExpires" = $1 WHERE email = $2',
+      [new Date(Date.now() - 60_000), signUpPayload.email],
+    );
+
+    const response = await request(httpServer!)
+      .get('/auth/confirm-email')
+      .query({ token: emailConfirmationToken })
+      .expect(400);
+
+    const body = response.body as ErrorResponse;
+    expect(body.statusCode).toBe(400);
+    expect(body.message).toBe('Token expired');
+
+    await dataSource!.query(
+      'UPDATE users SET "emailConfirmationExpires" = $1 WHERE email = $2',
+      [new Date(Date.now() + 60 * 60 * 1000), signUpPayload.email],
+    );
+  });
+
+  it('confirms email successfully and clears confirmation fields', async () => {
+    const response = await request(httpServer!)
+      .get('/auth/confirm-email')
+      .query({ token: emailConfirmationToken })
+      .expect(200);
+
+    const body = response.body as MessageResponse;
+    expect(body.message).toBe('Email confirmed successfully');
+
+    const users = await dataSource!.query<DbUserRow[]>(
+      'SELECT "isEmailConfirmed", "emailConfirmationToken", "emailConfirmationExpires" FROM users WHERE email = $1',
+      [signUpPayload.email],
+    );
+    const user = users[0];
+    if (!user) {
+      throw new Error('Expected confirmed user to exist');
+    }
+
+    expect(user.isEmailConfirmed).toBe(true);
+    expect(user.emailConfirmationToken).toBeNull();
+    expect(user.emailConfirmationExpires).toBeNull();
   });
 
   it('signs in confirmed user successfully', async () => {
-    await dataSource!.query(
-      'UPDATE users SET "isEmailConfirmed" = true, "emailConfirmationToken" = NULL, "emailConfirmationExpires" = NULL WHERE email = $1',
-      [signUpPayload.email],
-    );
-
     const response = await request(httpServer!)
       .post('/auth/sign-in')
       .send({
@@ -146,15 +262,37 @@ describe('Auth (e2e)', () => {
     createdAccessToken = body.accessToken;
   });
 
+  it('rejects sign-in with invalid credentials', async () => {
+    const response = await request(httpServer!)
+      .post('/auth/sign-in')
+      .send({
+        email: signUpPayload.email,
+        password: 'wrong-password',
+      })
+      .expect(401);
+
+    const body = response.body as ErrorResponse;
+    expect(body.statusCode).toBe(401);
+    expect(body.message).toBe('Invalid credentials');
+  });
+
   it('returns 401 for protected route with missing token', () => {
-    return request(httpServer!).get('/auth/me').expect(401);
+    return request(httpServer!)
+      .get('/auth/me')
+      .expect(401)
+      .expect(({ body }: { body: ErrorResponse }) => {
+        expect(body.message).toBe('Missing bearer token');
+      });
   });
 
   it('returns 401 for protected route with invalid token', () => {
     return request(httpServer!)
       .get('/auth/me')
       .set('Authorization', 'Bearer invalid-token')
-      .expect(401);
+      .expect(401)
+      .expect(({ body }: { body: ErrorResponse }) => {
+        expect(body.message).toBe('Invalid bearer token');
+      });
   });
 
   it('allows protected route with valid bearer token', () => {

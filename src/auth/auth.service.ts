@@ -10,6 +10,8 @@ import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
 import { SignUpDto } from './dto/sign-up.dto';
 import { SignInDto } from './dto/sign-in.dto';
+import { MailService } from './mail.service';
+import { randomBytes } from 'crypto';
 
 @Injectable()
 export class AuthService {
@@ -17,9 +19,10 @@ export class AuthService {
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly jwtService: JwtService,
-  ) { }
+    private readonly mailService: MailService,
+  ) {}
 
-  async signUp(dto: SignUpDto): Promise<{ accessToken: string }> {
+  async signUp(dto: SignUpDto) {
     const existingUser = await this.usersRepository.findOne({
       where: { email: dto.email },
     });
@@ -30,16 +33,28 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
+    const emailToken = randomBytes(32).toString('hex');
+
+    const emailTokenExpires = new Date(Date.now() + 1000 * 60 * 60);
+
     const user = this.usersRepository.create({
       name: dto.name,
       email: dto.email,
       password: passwordHash,
+
+      emailConfirmationToken: emailToken,
+      emailConfirmationExpires: emailTokenExpires,
+
+      isEmailConfirmed: false,
     });
 
     const savedUser = await this.usersRepository.save(user);
-    const accessToken = await this.signToken(savedUser.id, savedUser.email);
 
-    return { accessToken };
+    await this.mailService.sendConfirmationEmail(savedUser.email, emailToken);
+
+    return {
+      message: 'User created. Please confirm your email.',
+    };
   }
 
   async signIn(dto: SignInDto): Promise<{ accessToken: string }> {
@@ -49,6 +64,10 @@ export class AuthService {
 
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');
+    }
+
+    if (!user.isEmailConfirmed) {
+      throw new UnauthorizedException('Confirm your email address');
     }
 
     const isPasswordValid = await bcrypt.compare(dto.password, user.password);
@@ -65,5 +84,30 @@ export class AuthService {
       sub: userId,
       email,
     });
+  }
+
+  async confirmEmail(token: string) {
+    const user = await this.usersRepository.findOne({
+      where: { emailConfirmationToken: token },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Invalid token');
+    }
+
+    if (
+      !user.emailConfirmationExpires ||
+      user.emailConfirmationExpires < new Date()
+    ) {
+      throw new BadRequestException('Token expired');
+    }
+
+    user.isEmailConfirmed = true;
+    user.emailConfirmationToken = null;
+    user.emailConfirmationExpires = null;
+
+    await this.usersRepository.save(user);
+
+    return { message: 'Email confirmed successfully' };
   }
 }

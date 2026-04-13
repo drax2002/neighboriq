@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { BearerAuthGuard } from './guards/bearer-auth.guard';
 import { User } from '../users/entities/user.entity';
+import { MailService } from './mail.service';
 
 const getRequiredEnv = (name: string): string => {
   const value = process.env[name];
@@ -34,7 +35,7 @@ const getJwtExpiresIn = (): number | StringValue => {
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, BearerAuthGuard],
+  providers: [AuthService, BearerAuthGuard, MailService],
   exports: [BearerAuthGuard],
 })
 export class AuthModule { }

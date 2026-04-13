@@ -1,6 +1,5 @@
 import { DataSource } from 'typeorm';
-import { User } from '../users/entities/user.entity';
-import { CreateUsersTable1712700000000 } from './migrations/1712700000000-create-users-table';
+import 'dotenv/config';
 
 const getRequiredEnv = (name: string): string => {
   const value = process.env[name];
@@ -25,7 +24,9 @@ export default new DataSource({
   username: getRequiredEnv('DB_USERNAME'),
   password: getRequiredEnv('DB_PASSWORD'),
   database: getRequiredEnv('DB_NAME'),
-  entities: [User],
-  migrations: [CreateUsersTable1712700000000],
+  migrations:
+    process.env.NODE_ENV === 'production'
+      ? ['dist/database/migrations/*.js']
+      : ['src/database/migrations/*.ts'],
   synchronize: false,
 });

@@ -20,6 +20,24 @@ export class User {
   @Column()
   password: string;
 
+  @Column({
+    type: 'boolean',
+    default: false,
+  })
+  isEmailConfirmed: boolean;
+
+  @Column({
+    type: 'varchar',
+    nullable: true,
+  })
+  emailConfirmationToken: string | null;
+
+  @Column({
+    type: 'timestamp',
+    nullable: true,
+  })
+  emailConfirmationExpires: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 
