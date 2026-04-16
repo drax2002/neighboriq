@@ -38,6 +38,12 @@ export class User {
   })
   emailConfirmationExpires: Date | null;
 
+  @Column({
+    type: 'varchar',
+    nullable: true,
+  })
+  stripeCustomerId: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

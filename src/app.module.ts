@@ -3,6 +3,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { StripeModule } from './stripe/stripe.module';
+import { SubscriptionModule } from './subscriptions/subscription.module';
+import { WebhookModule } from './webhooks/webhook.module';
 
 const getRequiredEnv = (name: string): string => {
   const value = process.env[name];
@@ -33,6 +36,9 @@ const getRequiredNumberEnv = (name: string): number => {
       synchronize: false,
     }),
     AuthModule,
+    StripeModule,
+    SubscriptionModule,
+    WebhookModule,
   ],
   controllers: [AppController],
   providers: [AppService],
