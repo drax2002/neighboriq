@@ -36,6 +36,6 @@ const getJwtExpiresIn = (): number | StringValue => {
   ],
   controllers: [AuthController],
   providers: [AuthService, BearerAuthGuard, MailService],
-  exports: [BearerAuthGuard],
+  exports: [BearerAuthGuard, JwtModule],
 })
-export class AuthModule { }
+export class AuthModule {}
