@@ -21,17 +21,23 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: development
     container_name: neighbour-iq-api
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      CHOKIDAR_USEPOLLING: 'true'
+      WATCHPACK_POLLING: 'true'
     ports:
       - '${PORT}:3000'
     depends_on:
       db:
         condition: service_healthy
+    command: npm run start:dev
     volumes:
       - .:/app
+      - /app/node_modules
 
 volumes:
   postgres_data:
