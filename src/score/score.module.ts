@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { GeocodingService } from './geocoding.service';
 import { AmenitiesScoreService } from './scorers/amenities-score.service';
 import { CommunityScoreService } from './scorers/community-score.service';
@@ -10,10 +11,11 @@ import { TransitScoreService } from './scorers/transit-score.service';
 import { ScoreController } from './score.controller';
 import { ScoreService } from './score.service';
 import { SummaryService } from './summary.service';
-import { AuthModule } from 'src/auth/auth.module';
+import { AuthModule } from '../auth/auth.module';
+import { ScoreResult } from './entities/score-result.entity';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, TypeOrmModule.forFeature([ScoreResult])],
   controllers: [ScoreController],
   providers: [
     GeocodingService,

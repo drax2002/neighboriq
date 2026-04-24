@@ -35,7 +35,7 @@ export class DisasterScoreService {
     const declarations = await this.fetchDisasterDeclarations(location);
 
     const response = await claude.messages.create({
-      model: 'claude-sonnet-4-6',
+      model: 'claude-haiku-4-5',
       max_tokens: 1024,
       tools: [{ type: 'web_search_20250305', name: 'web_search' }],
       messages: [
@@ -72,7 +72,14 @@ export class DisasterScoreService {
             "grade": "A/B/C/D/F",
             "summary": "Explanation of natural disaster risk using FEMA data and hazard context (maximum 8-10 words)",
           }
-          `,
+
+        Output TS interface: (No markdown / No analysis text / No explanations.)
+          {
+            "score": number,
+            "grade": string,
+            "summary": string
+          }
+        `,
         },
       ],
     });
@@ -81,7 +88,24 @@ export class DisasterScoreService {
       .filter((block) => block.type === 'text')
       .at(-1);
 
-    return ScoreCardSchema.parse(JSON.parse(textBlock?.text || '{}'));
+    if (!textBlock) {
+      throw new Error('');
+    }
+    // Extract JSON object even if Claude added prose around it
+    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
+
+    if (!jsonMatch) {
+      throw new Error(
+        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
+      );
+    }
+
+    const parsed = ScoreCardSchema.parse(JSON.parse(jsonMatch[0]));
+
+    return {
+      ...parsed,
+      metadata: declarations,
+    };
   }
 
   private async fetchDisasterDeclarations(parsedAddress: ParsedAddress) {

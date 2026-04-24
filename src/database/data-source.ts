@@ -24,6 +24,7 @@ export default new DataSource({
   username: getRequiredEnv('DB_USERNAME'),
   password: getRequiredEnv('DB_PASSWORD'),
   database: getRequiredEnv('DB_NAME'),
+  entities: [__dirname + '/../**/*.entity{.ts,.js}'],
   migrations:
     process.env.NODE_ENV === 'production'
       ? ['dist/database/migrations/*.js']

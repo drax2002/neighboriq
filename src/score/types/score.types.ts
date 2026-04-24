@@ -4,7 +4,7 @@ export const ScoreCardSchema = z.object({
   score: z.number(),
   grade: z.string(),
   summary: z.string(),
-  metadata: z.string().optional(),
+  metadata: z.any().optional(),
 });
 
 export type ScoreCard = z.infer<typeof ScoreCardSchema>;

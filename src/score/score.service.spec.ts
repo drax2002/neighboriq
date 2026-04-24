@@ -35,7 +35,7 @@ describe('ScoreService', () => {
   it('returns a full compatibility response for an address', async () => {
     const result = await service.scoreAddress({
       address: '7 Richard St, Worcester, MA 01602',
-    });
+    }, '127.0.0.1');
 
     expect(result.address).toBe('7 Richard St, Worcester, MA 01602');
     expect(result.location.formattedAddress).toBeTruthy();
@@ -56,7 +56,7 @@ describe('ScoreService', () => {
   it('returns a single category breakdown', async () => {
     const result = await service.scoreCategory('disaster', {
       address: '7 Richard St, Worcester, MA 01602',
-    });
+    }, '127.0.0.1');
 
     expect(result.category).toBe('disaster');
     expect(result.card.score).toBeGreaterThanOrEqual(0);

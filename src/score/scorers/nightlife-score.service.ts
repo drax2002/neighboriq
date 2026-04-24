@@ -39,7 +39,7 @@ export class NightlifeScoreService {
     }));
 
     const response = await claude.messages.create({
-      model: 'claude-sonnet-4-6',
+      model: 'claude-haiku-4-5',
       max_tokens: 1024,
       messages: [
         {
@@ -60,14 +60,40 @@ export class NightlifeScoreService {
             "grade": "A/B/C/D/F",
             "summary": "explanation of the nightlife scene (max 8-10 words, eg. Perfect neighbourhood for a party animal",
             "metadata: "2-3 sentence explanation like: There are {number} restaurants around the area, perfect for outgoing person"
-          }`,
+          }
+
+          Output TS interface: (No markdown / No analysis text / No explanations.)
+            {
+              "score": number,
+              "grade": string,
+              "summary": string
+            }
+        `,
         },
       ],
     });
 
-    const textBlock = response.content.filter((b) => b.type === 'text').at(-1);
-    const result = ScoreCardSchema.parse(JSON.parse(textBlock?.text || '{}'));
+    const textBlock = response.content
+      .filter((block) => block.type === 'text')
+      .at(-1);
 
-    return result;
+    if (!textBlock) {
+      throw new Error('');
+    }
+    // Extract JSON object even if Claude added prose around it
+    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
+
+    if (!jsonMatch) {
+      throw new Error(
+        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
+      );
+    }
+
+    const parsed = ScoreCardSchema.parse(JSON.parse(jsonMatch[0]));
+
+    return {
+      ...parsed,
+      metadata: yelpData,
+    };
   }
 }

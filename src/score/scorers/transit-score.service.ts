@@ -35,19 +35,13 @@ export class TransitScoreService {
     const walkScoreData = await this.fetchWalkScore(location);
     const score = this.rankTransitScore(walkScoreData);
     const grade = this.rankGrade(score);
-    const summary = this.buildSummary(location, walkScoreData, score);
+    const summary = this.buildSummary(walkScoreData);
 
     return ScoreCardSchema.parse({
       score,
       grade,
       summary,
-      metadata: JSON.stringify({
-        walkscore: walkScoreData.walkscore,
-        transitScore: walkScoreData.transit?.score ?? null,
-        bikeScore: walkScoreData.bike?.score ?? null,
-        wsLink: walkScoreData.ws_link ?? null,
-        updated: walkScoreData.updated ?? null,
-      }),
+      metadata: walkScoreData,
     });
   }
 
@@ -118,19 +112,46 @@ export class TransitScoreService {
     return 'F';
   }
 
-  private buildSummary(
-    location: LocationContext,
-    payload: WalkScoreResponse,
-    score: number,
-  ): string {
-    const transitSummary = payload.transit
-      ? `Transit is ${payload.transit.description.toLowerCase()}${payload.transit.summary ? ` with ${payload.transit.summary.toLowerCase()}` : ''}.`
-      : 'Walk Score N/A';
+  private buildSummary(payload: WalkScoreResponse): string {
+    const walk = payload.walkscore;
+    const transit = payload.transit?.score ?? 0;
+    const bike = payload.bike?.score ?? 0;
 
-    const bikeSummary = payload.bike
-      ? ` Bike access is rated ${payload.bike.description.toLowerCase()}.`
-      : '';
+    // --- Walk insight ---
+    let walkPhrase: string;
 
-    return `${location.formattedAddress} has a Walk Score of ${payload.walkscore} (${payload.description}), which translates to a transit and mobility score of ${score}/10 for NeighborIQ. ${transitSummary}${bikeSummary}`;
+    if (walk >= 90) {
+      walkPhrase = 'Walk everywhere, no car needed';
+    } else if (walk >= 70) {
+      walkPhrase = 'Great walking area, errands easily done';
+    } else if (walk >= 50) {
+      walkPhrase = 'Somewhat walkable, car still useful';
+    } else {
+      walkPhrase = 'Car required for most daily errands';
+    }
+
+    // --- Transit modifier ---
+    let transitPhrase = '';
+
+    if (transit >= 70) {
+      transitPhrase = ', strong transit access';
+    } else if (transit > 0 && transit < 40) {
+      transitPhrase = ', weak public transit options';
+    }
+
+    // --- Bike modifier ---
+    let bikePhrase = '';
+
+    if (bike >= 70) {
+      bikePhrase = ', cyclist-friendly neighborhood';
+    } else if (bike > 0 && bike < 40) {
+      bikePhrase = ', limited bike infrastructure';
+    }
+
+    const summary = `${walkPhrase}${transitPhrase}${bikePhrase}`
+      .trim()
+      .replace(/,+$/, '');
+
+    return summary.split(' ').slice(0, 10).join(' ').replace(/,+$/, '');
   }
 }

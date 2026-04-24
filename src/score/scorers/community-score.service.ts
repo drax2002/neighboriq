@@ -12,7 +12,7 @@ const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 export class CommunityScoreService {
   async score(location: LocationContext): Promise<ScoreCard> {
     const response = await claude.messages.create({
-      model: 'claude-sonnet-4-6',
+      model: 'claude-haiku-4-5',
       max_tokens: 1200,
       tools: [{ type: 'web_search_20250305', name: 'web_search' }],
       messages: [
@@ -62,6 +62,14 @@ export class CommunityScoreService {
             - "themes": A summary of result of scraping from Reddit/City-Data/other web platforms
             - "sentiment": object with integer percentages that add up to 100
             - "verdict": one of "Leaning positive", "Leaning neutral", or "Leaning negative"
+
+          Respond ONLY with a valid JSON object. No markdown, no explanation, no preamble. The response must start with { and end with }.
+          {
+            "score": number,
+            "grade": string,
+            "summary": string,
+            "metadata": object
+          }
           `,
         },
       ],
@@ -71,6 +79,22 @@ export class CommunityScoreService {
       .filter((block) => block.type === 'text')
       .at(-1);
 
-    return ScoreCardSchema.parse(JSON.parse(textBlock?.text || '{}'));
+    if (!textBlock) {
+      throw new Error('');
+    }
+    // Extract JSON object even if Claude added prose around it
+    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      throw new Error(
+        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
+      );
+    }
+
+    const result = ScoreCardSchema.parse({
+      ...JSON.parse(jsonMatch[0]),
+      metadata: {},
+    });
+
+    return result;
   }
 }

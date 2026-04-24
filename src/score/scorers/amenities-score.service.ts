@@ -37,23 +37,15 @@ export class AmenitiesScoreService {
     return ScoreCardSchema.parse({
       score,
       grade,
-      summary,
-      metadata: JSON.stringify({
-        placeCount: places.length,
-        categories: this.countAmenityCategories(places),
-        samplePlaces: places
-          .slice(0, 5)
-          .map((place) => place.displayName?.text)
-          .filter(Boolean),
-      }),
+      summary: summary.headling,
+      metadata: places,
     });
   }
 
   private async fetchNearbyAmenities(
     location: LocationContext,
   ): Promise<Place[]> {
-    const apiKey =
-      process.env.GOOGLE_PLACES_API_KEY ?? process.env.GOOGLE_GEOCODING_API_KEY;
+    const apiKey = process.env.GOOGLE_GEOCODING_API_KEY;
 
     if (!apiKey) {
       throw new ServiceUnavailableException(

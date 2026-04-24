@@ -35,8 +35,8 @@ const RentCastRentEstimateResponseSchema = z.object({
   rent: z.number(),
   rentRangeLow: z.number(),
   rentRangeHigh: z.number(),
-  subjectProperty: SubjectPropertySchema.nullable(),
-  comparables: z.array(SubjectPropertySchema),
+  subjectProperty: SubjectPropertySchema.partial().nullable(),
+  comparables: z.array(SubjectPropertySchema.partial()),
 });
 
 @Injectable()
@@ -59,7 +59,7 @@ export class CostScoreService {
     );
 
     const response = await claude.messages.create({
-      model: 'claude-sonnet-4-6',
+      model: 'claude-haiku-4-5',
       max_tokens: 1024,
       tools: [{ type: 'web_search_20250305', name: 'web_search' }],
       messages: [
@@ -101,11 +101,17 @@ export class CostScoreService {
           1–3 = Weak rental performance
 
           After analysis, return ONLY raw JSON:
-
           {
             "score": number (0-10),
-            "label": "Excellent | Strong | Average | Below Average | Weak",
+            "grade": "A/B/C/D/F",
             "summary": "Explanation of rental strength relative to Worcester market as well as USA market (maximum 7-8 words, example response: Affordable, perfect for a single family)"
+          }
+
+        Output TS interface: (No markdown / No analysis text / No explanations, only json)
+          {
+            "score": number,
+            "grade": string,
+            "summary": string
           }
         `,
         },
@@ -116,6 +122,23 @@ export class CostScoreService {
       .filter((block) => block.type === 'text')
       .at(-1);
 
-    return ScoreCardSchema.parse(JSON.parse(textBlock?.text || '{}'));
+    if (!textBlock) {
+      throw new Error('');
+    }
+    // Extract JSON object even if Claude added prose around it
+    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
+
+    if (!jsonMatch) {
+      throw new Error(
+        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
+      );
+    }
+
+    const parsed = ScoreCardSchema.parse(JSON.parse(jsonMatch[0]));
+
+    return {
+      ...parsed,
+      metadata: rentData,
+    };
   }
 }

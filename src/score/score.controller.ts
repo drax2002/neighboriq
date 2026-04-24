@@ -1,56 +1,113 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, Req } from '@nestjs/common';
+import { Request } from 'express';
 import { ScoreAddressDto } from './dto/score-address.dto';
 import { ScoreService } from './score.service';
-import { Protected } from 'src/auth/decorators/protected.decorator';
-import { AmenitiesScoreService } from './scorers/amenities-score.service';
 
 @Controller('score')
 export class ScoreController {
-  constructor(
-    private readonly scoreService: ScoreService,
-    private readonly amenitiesScoreService: AmenitiesScoreService,
-  ) {}
+  constructor(private readonly scoreService: ScoreService) {}
 
   @Post()
-  scoreAddress(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreAddress(dto);
+  scoreAddress(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    return this.scoreService.scoreAddress(dto, this.getIpAddress(req));
   }
 
   @Post('crime')
-  scoreCrime(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('crime', dto);
+  async scoreCrime(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'crime',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
   }
-
   @Post('amenities')
-  scoreAmenities(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('amenities', dto);
+  async scoreAmenities(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'amenities',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
   }
 
   @Post('transit')
-  scoreTransit(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('transit', dto);
+  async scoreTransit(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'transit',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
   }
 
-  @Protected()
   @Post('cost')
-  scoreCost(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('cost', dto);
+  async scoreCost(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'cost',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
   }
 
   @Post('community')
-  scoreCommunity(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('community', dto);
+  async scoreCommunity(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'community',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
   }
 
-  @Protected()
   @Post('disaster')
-  scoreDisaster(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('disaster', dto);
+  async scoreDisaster(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'disaster',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
   }
 
-  @Protected()
   @Post('nightlife')
-  scoreNightlife(@Body() dto: ScoreAddressDto) {
-    return this.scoreService.scoreCategory('nightlife', dto);
+  async scoreNightlife(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    const res = await this.scoreService.scoreCategory(
+      'nightlife',
+      dto,
+      this.getIpAddress(req),
+    );
+    return {
+      score: res.card.score,
+      summary: res.card.summary,
+    };
+  }
+
+  private getIpAddress(req: Request): string {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      return forwarded.split(',')[0]?.trim() || req.ip || 'unknown';
+    }
+
+    return req.ip || 'unknown';
   }
 }

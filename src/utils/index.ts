@@ -30,9 +30,14 @@ export const bulkReadS3Csv = async (bucketName: string) => {
 
           const csvData = await getResponse.Body?.transformToString();
 
+          //   const jsonRows = convertCsvToJson
+          //     .fieldDelimiter(',')
+          //     .csvStringToJson(csvData || '');
+
           return {
             key: obj.Key,
             data: csvData,
+            // json: jsonRows,
           };
         },
       ),
@@ -44,3 +49,10 @@ export const bulkReadS3Csv = async (bucketName: string) => {
     throw err;
   }
 };
+
+export function cleanJsonResponse(text: string): string {
+  return text
+    .replace(/```json/g, '')
+    .replace(/```/g, '')
+    .trim();
+}
