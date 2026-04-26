@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { BearerAuthGuard } from './guards/bearer-auth.guard';
 import { User } from '../users/entities/user.entity';
 import { MailService } from './mail.service';
+import { Subscription } from '../subscriptions/entities/subscription.entity';
 
 const getRequiredEnv = (name: string): string => {
   const value = process.env[name];
@@ -26,7 +27,7 @@ const getJwtExpiresIn = (): number | StringValue => {
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, Subscription]),
     JwtModule.register({
       secret: getRequiredEnv('JWT_SECRET'),
       signOptions: {

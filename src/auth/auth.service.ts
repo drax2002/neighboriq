@@ -8,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
+import { Subscription } from '../subscriptions/entities/subscription.entity';
 import { SignUpDto } from './dto/sign-up.dto';
 import { SignInDto } from './dto/sign-in.dto';
 import { MailService } from './mail.service';
@@ -18,6 +19,8 @@ export class AuthService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    @InjectRepository(Subscription)
+    private readonly subscriptionsRepository: Repository<Subscription>,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
   ) {}
@@ -77,6 +80,37 @@ export class AuthService {
 
     const accessToken = await this.signToken(user.id, user.email);
     return { accessToken };
+  }
+
+  async getMe(userId: number) {
+    const user = await this.usersRepository.findOne({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Invalid bearer token');
+    }
+
+    let hasPaidSubscription = false;
+
+    if (user.stripeCustomerId) {
+      const subscription = await this.subscriptionsRepository.findOne({
+        where: { stripeCustomerId: user.stripeCustomerId, status: 'active' },
+        order: { updatedAt: 'DESC' },
+      });
+
+      hasPaidSubscription = Boolean(subscription);
+    }
+
+    return {
+      user: {
+        sub: user.id,
+        email: user.email,
+        hasPaidSubscription,
+        name: user.name,
+        isEmailConfirmed: user.isEmailConfirmed,
+      },
+    };
   }
 
   private async signToken(userId: number, email: string): Promise<string> {

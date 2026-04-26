@@ -33,9 +33,15 @@ export class AuthController {
 
   @Protected()
   @Get('me')
-  getMe(@Req() req: AuthenticatedRequest): {
-    user: AuthenticatedRequest['user'];
-  } {
-    return { user: req.user };
+  getMe(@Req() req: AuthenticatedRequest): Promise<{
+    user: {
+      sub: number;
+      name: string;
+      email: string;
+      hasPaidSubscription: boolean;
+      isEmailConfirmed: boolean;
+    };
+  }> {
+    return this.authService.getMe(req.user!.sub);
   }
 }

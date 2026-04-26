@@ -40,6 +40,7 @@ type MeResponse = {
   user: {
     sub: number;
     email: string;
+    hasPaidSubscription: boolean;
   };
 };
 
@@ -303,6 +304,46 @@ describe('Auth (e2e)', () => {
       .expect(({ body }: { body: MeResponse }) => {
         expect(body.user).toBeDefined();
         expect(body.user.email).toBe(signUpPayload.email);
+        expect(body.user.hasPaidSubscription).toBe(false);
+      });
+  });
+
+  it('returns hasPaidSubscription true when user has an active subscription', async () => {
+    await dataSource!.query(
+      'UPDATE users SET "stripeCustomerId" = $1 WHERE email = $2',
+      ['cus_auth_test_123', signUpPayload.email],
+    );
+
+    const users = await dataSource!.query<Array<{ id: number }>>(
+      'SELECT id FROM users WHERE email = $1',
+      [signUpPayload.email],
+    );
+    const user = users[0];
+    if (!user) {
+      throw new Error('Expected user to exist');
+    }
+
+    await dataSource!.query(
+      `INSERT INTO subscriptions
+      ("stripeCustomerId", "stripeSubscriptionId", "stripePriceId", status, "currentPeriodEnd", "cancelAtPeriodEnd", created_at, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())`,
+      [
+        'cus_auth_test_123',
+        `sub_auth_test_${user.id}`,
+        'price_auth_test_123',
+        'active',
+        new Date(Date.now() + 60 * 60 * 1000),
+        false,
+      ],
+    );
+
+    await request(httpServer!)
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${createdAccessToken}`)
+      .expect(200)
+      .expect(({ body }: { body: MeResponse }) => {
+        expect(body.user.email).toBe(signUpPayload.email);
+        expect(body.user.hasPaidSubscription).toBe(true);
       });
   });
 });

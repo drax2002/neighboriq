@@ -1,3 +1,4 @@
+import Stripe from 'stripe';
 import {
   Column,
   CreateDateColumn,
@@ -21,7 +22,7 @@ export class Subscription {
   stripePriceId: string;
 
   @Column()
-  status: string;
+  status: Stripe.Subscription.Status;
 
   @Column({ type: 'timestamp', nullable: true })
   currentPeriodEnd: Date | null;
