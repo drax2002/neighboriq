@@ -1,17 +1,65 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import z from 'zod';
-import { LocationContext } from './types/score.types';
+import { LocationContext, LocationPicture } from './types/score.types';
 import {
   AddressComponent,
   GeocodeResponseSchema,
 } from './types/geocoding.types';
 
+const StreetViewMetadataSchema = z.object({
+  status: z.enum([
+    'OK',
+    'ZERO_RESULTS',
+    'NOT_FOUND',
+    'REQUEST_DENIED',
+    'INVALID_REQUEST',
+  ]),
+  copyright: z.string().optional(),
+  date: z.string().optional(),
+  pano_id: z.string().optional(),
+  location: z
+    .object({
+      lat: z.number(),
+      lng: z.number(),
+    })
+    .optional(),
+});
+
+const PlaceDetailsResponseSchema = z.object({
+  status: z.enum([
+    'OK',
+    'ZERO_RESULTS',
+    'NOT_FOUND',
+    'INVALID_REQUEST',
+    'INVALID_DETAIL_LEVELS',
+    'REQUEST_DENIED',
+    'OVER_QUERY_LIMIT',
+    'UNKNOWN_ERROR',
+  ]),
+  result: z
+    .object({
+      photos: z
+        .array(
+          z.object({
+            photo_reference: z.string(),
+            html_attributions: z.array(z.string()),
+            height: z.number().optional(),
+            width: z.number().optional(),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+});
+
 @Injectable()
 export class GeocodingService {
   async geocodeAddress(address: string): Promise<LocationContext> {
+    const apiKey = z.string().parse(process.env.GOOGLE_GEOCODING_API_KEY);
+
     const params = new URLSearchParams({
       address,
-      key: z.string().parse(process.env.GOOGLE_GEOCODING_API_KEY),
+      key: apiKey,
     });
 
     const response = await fetch(
@@ -40,6 +88,16 @@ export class GeocodingService {
       throw new InternalServerErrorException();
     }
 
+    const { lat, lng } = firstResult.geometry.location;
+    const placeId = firstResult.place_id;
+
+    const pictures = await this.fetchLocationPictures(
+      apiKey,
+      lat,
+      lng,
+      placeId,
+    );
+
     return {
       inputAddress: address,
       formattedAddress: firstResult.formatted_address,
@@ -49,6 +107,7 @@ export class GeocodingService {
       geocodingSource: 'google-geocoding',
       city,
       stateCode,
+      pictures,
     };
   }
 
@@ -86,5 +145,75 @@ export class GeocodingService {
       city,
       stateCode,
     };
+  }
+
+  private async fetchLocationPictures(
+    apiKey: string,
+    lat: number,
+    lng: number,
+    placeId: string,
+  ): Promise<LocationPicture[]> {
+    const pictures: LocationPicture[] = [];
+
+    // 1. Street View static image
+    const streetViewParams = new URLSearchParams({
+      size: '640x480',
+      location: `${lat},${lng}`,
+      fov: '90',
+      heading: '0',
+      pitch: '0',
+      key: apiKey,
+    });
+    const streetViewUrl = `https://maps.googleapis.com/maps/api/streetview?${streetViewParams.toString()}`;
+
+    // Verify the Street View image actually exists (avoids grey "no imagery" placeholders)
+    const svMetaParams = new URLSearchParams({
+      location: `${lat},${lng}`,
+      key: apiKey,
+    });
+    const svMetaResponse = await fetch(
+      `https://maps.googleapis.com/maps/api/streetview/metadata?${svMetaParams.toString()}`,
+    );
+    const svMeta = StreetViewMetadataSchema.parse(await svMetaResponse.json());
+
+    if (svMeta.status === 'OK') {
+      pictures.push({
+        url: streetViewUrl,
+        source: 'street-view',
+        attribution: '© Google Street View',
+      });
+    }
+
+    // 2. Place photos via the Places API
+    const placeDetailsParams = new URLSearchParams({
+      place_id: placeId,
+      fields: 'photos',
+      key: apiKey,
+    });
+    const placeDetailsResponse = await fetch(
+      `https://maps.googleapis.com/maps/api/place/details/json?${placeDetailsParams.toString()}`,
+    );
+
+    if (placeDetailsResponse.ok) {
+      const placeDetails = PlaceDetailsResponseSchema.parse(
+        await placeDetailsResponse.json(),
+      );
+      const photos = placeDetails.result?.photos ?? [];
+
+      for (const photo of photos.slice(0, 3)) {
+        const photoParams = new URLSearchParams({
+          maxwidth: '800',
+          photo_reference: photo.photo_reference,
+          key: apiKey,
+        });
+        pictures.push({
+          url: `https://maps.googleapis.com/maps/api/place/photo?${photoParams.toString()}`,
+          source: 'places',
+          attribution: photo.html_attributions?.[0] ?? '© Google Maps',
+        });
+      }
+    }
+
+    return pictures;
   }
 }

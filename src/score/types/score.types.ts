@@ -9,6 +9,12 @@ export const ScoreCardSchema = z.object({
 
 export type ScoreCard = z.infer<typeof ScoreCardSchema>;
 
+export interface LocationPicture {
+  url: string;
+  source: 'street-view' | 'places';
+  attribution: string;
+}
+
 export type LocationContext = {
   inputAddress: string;
   formattedAddress: string;
@@ -18,6 +24,7 @@ export type LocationContext = {
   geocodingSource: 'google-geocoding' | 'fallback-address-normalizer';
   city: string;
   stateCode: string;
+  pictures: LocationPicture[];
 };
 
 export type ScoreCategory =

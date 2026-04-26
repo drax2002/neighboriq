@@ -97,9 +97,14 @@ export class ScoreService {
       );
     }
 
-    return JSON.parse(jsonMatch[0]) as {
+    const jsonResult = JSON.parse(jsonMatch[0]) as {
       score: number;
       summary: string;
+    };
+
+    return {
+      ...jsonResult,
+      address: location,
     };
   }
 

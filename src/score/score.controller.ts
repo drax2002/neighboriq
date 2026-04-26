@@ -115,15 +115,22 @@ export class ScoreController {
       location,
       this.getIpAddress(req),
     );
-    return {
-      score: res.card.score,
-      summary: res.card.summary,
-    };
+    return res.card;
   }
 
   @Post('disaster')
   async scoreDisaster(@Body() dto: ScoreAddressDto, @Req() req: Request) {
     const location = await this.geocodingService.geocodeAddress(dto.address);
+    const ipV4 = this.getIpAddress(req);
+    const cachedResult = await this.scoreService.checkCategoryCache(
+      'disaster',
+      location,
+      ipV4,
+    );
+
+    if (cachedResult) {
+      return cachedResult;
+    }
 
     const res = await this.scoreService.scoreCategory(
       'disaster',
