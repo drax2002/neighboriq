@@ -65,17 +65,22 @@ export class ScoreService {
           role: 'user',
           content: `You are analyzing overall safety for the address: ${location.formattedAddress}.
 
-          All seven categories have been analyzed through AI previously and saved in the database. Now I want this model to calculate the following:
-            Your tasks:
-            1. Calculate the average of all 7 scores (${JSON.stringify(scoreResults)}). Sometimes some categories API may face outage, so sometimes it might be less than 7 scores.
-            2. Return the final overall score out of 10.
-            3. Round the result to 1 decimal places. (for eg if score is 5.1, round to 5)
-          Also return a generalized description based on the summary from ${JSON.stringify(scoreResults)}
+          Here are the category scores from the database: ${JSON.stringify(scoreResults)}
 
-          Output TS interface: (No markdown / No analysis text / No explanations.)
+          Follow these steps exactly:
+          1. Count the number of scores (N). Use only the scores present — do not assume 7 if fewer exist.
+          2. Sum all score values.
+          3. Divide the sum by N to get the average.
+          4. Apply standard rounding to the nearest whole number:
+             - If the decimal part is < 0.5, round DOWN (e.g. 5.4 → 5)
+             - If the decimal part is >= 0.5, round UP (e.g. 6.5 → 7, 6.6 → 7)
+          5. The final "score" field must be this rounded whole number integer. No decimals.
+          6. Write a 2–3 sentence "summary" synthesizing the category summaries into a general safety description for the address.
+
+          Return ONLY a raw JSON object. No markdown, no explanation, no code fences.
           {
             "score": number,
-            "summary: string
+            "summary": string
           }`,
         },
       ],

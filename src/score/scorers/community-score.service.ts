@@ -5,8 +5,25 @@ import {
   ScoreCard,
   ScoreCardSchema,
 } from '../types/score.types';
+import z from 'zod';
 
 const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+const MetadataInnerSchema = z.object({
+  themes: z.string(),
+
+  sentiment: z
+    .object({
+      positive: z.number().int().min(0).max(100),
+      neutral: z.number().int().min(0).max(100),
+      negative: z.number().int().min(0).max(100),
+    })
+    .refine((val) => val.positive + val.neutral + val.negative === 100, {
+      message: 'Sentiment percentages must add up to 100',
+    }),
+
+  verdict: z.enum(['Leaning positive', 'Leaning neutral', 'Leaning negative']),
+});
 
 @Injectable()
 export class CommunityScoreService {
@@ -90,9 +107,19 @@ export class CommunityScoreService {
       );
     }
 
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      score: number;
+      grade: string;
+      metadata: string;
+    };
+
+    const jsonMatchMetadata = parsed.metadata.match(/\{[\s\S]*\}/);
+
     const result = ScoreCardSchema.parse({
-      ...JSON.parse(jsonMatch[0]),
-      metadata: {},
+      ...parsed,
+      metadata: jsonMatchMetadata
+        ? MetadataInnerSchema.parse(JSON.parse(jsonMatchMetadata[0]))
+        : {},
     });
 
     return result;
