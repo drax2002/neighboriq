@@ -103,18 +103,40 @@ export class ScoreService {
     };
   }
 
+  async checkCategoryCache(
+    category: ScoreCategory,
+    location: LocationContext,
+    ipAddress: string,
+  ) {
+    const res = await this.scoreResultsRepository.findOne({
+      where: {
+        category,
+        ipAddress,
+        placeId: location.placeId,
+      },
+    });
+
+    if (res) {
+      return {
+        score: res.score,
+        summary: res.scoreSummary,
+      };
+    }
+
+    return null;
+  }
+
   async scoreCategory(
     category: ScoreCategory,
-    dto: ScoreAddressDto,
+    location: LocationContext,
     ipAddress: string,
   ): Promise<CategoryScoreResponse> {
-    const location = await this.geocodingService.geocodeAddress(dto.address);
     const card = await this.scoreSingleCategory(category, location);
 
     await this.persistScoreResult(ipAddress, location, category, card);
 
     return {
-      address: dto.address,
+      address: location.inputAddress,
       location,
       category,
       card,
