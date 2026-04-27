@@ -1,9 +1,9 @@
-import { IsUrl } from 'class-validator';
+import { IsString } from 'class-validator';
 
 export class CreateCheckoutSessionDto {
-  @IsUrl()
+  @IsString()
   successUrl: string;
 
-  @IsUrl()
+  @IsString()
   cancelUrl: string;
 }

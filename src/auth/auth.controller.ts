@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
 import { SignUpDto } from './dto/sign-up.dto';
 import { SignInDto } from './dto/sign-in.dto';
+import { SaveOnboardingDto } from './dto/save-onboarding.dto';
 import { Protected } from './decorators/protected.decorator';
 
 type AuthenticatedRequest = Request & {
@@ -40,8 +41,18 @@ export class AuthController {
       email: string;
       hasPaidSubscription: boolean;
       isEmailConfirmed: boolean;
+      isOnboarded: boolean;
     };
   }> {
     return this.authService.getMe(req.user!.sub);
+  }
+
+  @Protected()
+  @Patch('me/onboarding')
+  saveOnboarding(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: SaveOnboardingDto,
+  ) {
+    return this.authService.saveOnboarding(req.user!.sub, dto);
   }
 }

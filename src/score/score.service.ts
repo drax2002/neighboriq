@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { ScoreAddressDto } from './dto/score-address.dto';
 import Anthropic from '@anthropic-ai/sdk';
 import { ScoreResult } from './entities/score-result.entity';
+import { AlternativesService } from './alternatives.service';
 import { GeocodingService } from './geocoding.service';
 import { AmenitiesScoreService } from './scorers/amenities-score.service';
 import { CommunityScoreService } from './scorers/community-score.service';
@@ -25,6 +26,7 @@ export class ScoreService {
     @InjectRepository(ScoreResult)
     private readonly scoreResultsRepository: Repository<ScoreResult>,
     private readonly geocodingService: GeocodingService,
+    private readonly alternativesService: AlternativesService,
     private readonly crimeScoreService: CrimeScoreService,
     private readonly amenitiesScoreService: AmenitiesScoreService,
     private readonly transitScoreService: TransitScoreService,
@@ -56,14 +58,22 @@ export class ScoreService {
       throw new BadRequestException('Error');
     }
 
-    const response = await claude.messages.create({
-      model: 'claude-haiku-4-5',
-      max_tokens: 1024,
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
-      messages: [
-        {
-          role: 'user',
-          content: `You are analyzing overall safety for the address: ${location.formattedAddress}.
+    const mainCrimeScore = parseFloat(
+      String(scoreResults.find((r) => r.category === 'crime')?.score ?? '5'),
+    );
+    const mainCostScore = parseFloat(
+      String(scoreResults.find((r) => r.category === 'cost')?.score ?? '5'),
+    );
+
+    const [response, alternatives] = await Promise.all([
+      claude.messages.create({
+        model: 'claude-haiku-4-5',
+        max_tokens: 1024,
+        tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+        messages: [
+          {
+            role: 'user',
+            content: `You are analyzing overall safety for the address: ${location.formattedAddress}.
 
           Here are the category scores from the database: ${JSON.stringify(scoreResults)}
 
@@ -82,9 +92,17 @@ export class ScoreService {
             "score": number,
             "summary": string
           }`,
-        },
-      ],
-    });
+          },
+        ],
+      }),
+      this.alternativesService.findAlternatives(
+        location.latitude,
+        location.longitude,
+        mainCrimeScore,
+        mainCostScore,
+        location.city,
+      ),
+    ]);
 
     const textBlock = response.content
       .filter((block) => block.type === 'text')
@@ -110,6 +128,7 @@ export class ScoreService {
     return {
       ...jsonResult,
       address: location,
+      alternatives,
     };
   }
 
@@ -151,6 +170,22 @@ export class ScoreService {
       category,
       card,
     };
+  }
+
+  async geocodePlace(
+    query: string,
+  ): Promise<{ found: true; lat: number; lon: number; name: string } | { found: false }> {
+    try {
+      const location = await this.geocodingService.geocodeAddress(query);
+      return {
+        found: true,
+        lat: location.latitude,
+        lon: location.longitude,
+        name: location.formattedAddress,
+      };
+    } catch {
+      return { found: false };
+    }
   }
 
   private async scoreSingleCategory(

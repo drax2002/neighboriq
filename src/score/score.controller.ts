@@ -16,6 +16,14 @@ export class ScoreController {
     return this.scoreService.scoreAddress(dto, this.getIpAddress(req));
   }
 
+  @Post('place')
+  async geocodePlace(@Body('query') query: string) {
+    if (!query || typeof query !== 'string') return { found: false };
+    const x = await this.scoreService.geocodePlace(query.trim());
+    console.log('Geocoding result:', x);
+    return x;
+  }
+
   @Post('crime')
   async scoreCrime(@Body() dto: ScoreAddressDto, @Req() req: Request) {
     const location = await this.geocodingService.geocodeAddress(dto.address);

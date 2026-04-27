@@ -44,6 +44,21 @@ export class User {
   })
   stripeCustomerId: string | null;
 
+  @Column({ type: 'boolean', default: false })
+  isOnboarded: boolean;
+
+  @Column({ type: 'varchar', nullable: true })
+  housingIntent: 'buy' | 'rent' | null;
+
+  @Column({ type: 'boolean', nullable: true })
+  isStudent: boolean | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  university: string | null;
+
+  @Column({ type: 'simple-json', nullable: true })
+  preferences: string[] | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 
