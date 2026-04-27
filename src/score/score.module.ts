@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AlternativesService } from './alternatives.service';
 import { GeocodingService } from './geocoding.service';
 import { AmenitiesScoreService } from './scorers/amenities-score.service';
 import { CommunityScoreService } from './scorers/community-score.service';
@@ -19,6 +20,7 @@ import { ScoreResult } from './entities/score-result.entity';
   controllers: [ScoreController],
   providers: [
     GeocodingService,
+    AlternativesService,
     CrimeScoreService,
     AmenitiesScoreService,
     TransitScoreService,

@@ -11,6 +11,7 @@ import { User } from '../users/entities/user.entity';
 import { Subscription } from '../subscriptions/entities/subscription.entity';
 import { SignUpDto } from './dto/sign-up.dto';
 import { SignInDto } from './dto/sign-in.dto';
+import { SaveOnboardingDto } from './dto/save-onboarding.dto';
 import { MailService } from './mail.service';
 import { randomBytes } from 'crypto';
 
@@ -109,8 +110,27 @@ export class AuthService {
         hasPaidSubscription,
         name: user.name,
         isEmailConfirmed: user.isEmailConfirmed,
+        isOnboarded: user.isOnboarded,
+        isStudent: user.isStudent,
+      university: user.university,
+      housingIntent: user.housingIntent,
+      preferences: user.preferences,
       },
     };
+  }
+
+  async saveOnboarding(userId: number, dto: SaveOnboardingDto) {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    user.housingIntent = dto.housingIntent;
+    user.isStudent = dto.isStudent;
+    user.university = dto.isStudent ? (dto.university ?? null) : null;
+    user.preferences = dto.preferences;
+    user.isOnboarded = true;
+
+    await this.usersRepository.save(user);
+    return { ok: true };
   }
 
   private async signToken(userId: number, email: string): Promise<string> {

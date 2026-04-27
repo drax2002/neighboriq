@@ -53,3 +53,12 @@ export type CategoryScoreResponse = {
   category: ScoreCategory;
   card: ScoreCard;
 };
+
+export type AlternativeReason = 'safer' | 'cheaper' | 'transit' | 'amenities';
+
+export type Alternative = {
+  name: string;
+  reason: AlternativeReason;
+  highlight: string;
+  scores: { crime: number; cost: number };
+};
