@@ -29,6 +29,7 @@ const SubjectPropertySchema = z.object({
   yearBuilt: z.number().nullable(),
   lastSaleDate: z.string().nullable(),
   lastSalePrice: z.number().nullable(),
+  price: z.number().optional(),
 });
 
 const RentCastRentEstimateResponseSchema = z.object({
@@ -60,60 +61,30 @@ export class CostScoreService {
 
     const response = await claude.messages.create({
       model: 'claude-haiku-4-5',
-      max_tokens: 1024,
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      max_tokens: 256,
       messages: [
         {
           role: 'user',
-          content: `
-          You are analyzing rental strength for the property:
+          content: `Analyze rental affordability for: ${location.formattedAddress}
 
-          ${location.formattedAddress}
+          RentCast valuation data:
+          ${JSON.stringify(rentData).slice(0, 6000)}
 
-          Use the web_search tool to:
+          Evaluate the estimated rent vs Worcester MA market and US averages using your knowledge of typical rents in the area.
 
-          1. Find the average rent for ${rentData.subjectProperty?.bedrooms}-bedroom apartments in Worcester MA
-          2. Find the average rent for ${rentData.subjectProperty?.bedrooms}-bedroom apartments in whole USA
-          3. If ${rentData.subjectProperty?.bedrooms} is undefined, just use the average rent for ${rentData.comparables[0]?.bedrooms}-bedroom apartment
-          2. Identify the general rental trend (rising, stable, declining)
-          3. Verify if the estimated rent aligns with the local market
-
-          Here is the RentCast rent valuation data:
-
-          ${JSON.stringify(rentData).slice(0, 12000)}
-
-          Instructions:
-
-          Evaluate:
-
-          - Estimated rent vs Worcester market average
-          - Comparable rental prices
-          - Similarity correlations
-          - Rent range confidence
-          - Market competitiveness
-
-          Scoring Guidelines:
-
-          10 = Exceptional rent potential (well above market)
-          8–9 = Above average
+          Scoring guidelines:
+          10 = Exceptionally affordable (well below market)
+          8–9 = Below average cost, good value
           6–7 = Average market-level rent
-          4–5 = Below average
-          1–3 = Weak rental performance
+          4–5 = Slightly above average
+          1–3 = Expensive relative to market
 
-          After analysis, return ONLY raw JSON:
+          Return ONLY raw JSON, no markdown, no extra text:
           {
             "score": number (0-10),
             "grade": "A/B/C/D/F",
-            "summary": "Explanation of rental strength relative to Worcester market as well as USA market (maximum 7-8 words, example response: Affordable, perfect for a single family)"
-          }
-
-        Output TS interface: (No markdown / No analysis text / No explanations, only json)
-          {
-            "score": number,
-            "grade": string,
-            "summary": string
-          }
-        `,
+            "summary": "7-8 word summary, e.g. Affordable, perfect for a single family"
+          }`,
         },
       ],
     });

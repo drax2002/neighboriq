@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
 import { ScoreAddressDto } from './dto/score-address.dto';
 import { ScoreService } from './score.service';
@@ -14,6 +14,36 @@ export class ScoreController {
   @Post()
   scoreAddress(@Body() dto: ScoreAddressDto, @Req() req: Request) {
     return this.scoreService.scoreAddress(dto, this.getIpAddress(req));
+  }
+
+  @Post('alternatives')
+  async scoreAlternatives(@Body() dto: ScoreAddressDto, @Req() req: Request) {
+    if (!dto.address || dto.address.trim().length < 5) {
+      throw new BadRequestException('address is required');
+    }
+    return this.scoreService.getAlternatives(dto.address.trim(), this.getIpAddress(req));
+  }
+  
+  @Get('autocomplete')
+autocomplete(@Query('q') q: string) {
+  if (!q || q.trim().length < 3) return [];
+  return this.scoreService.getAutocomplete(q.trim());
+}
+
+  @Get('hoa')
+  async scoreHoa(@Query('address') address: string) {
+    if (!address || address.trim().length < 5) {
+      throw new BadRequestException('address query param required');
+    }
+    return this.scoreService.getHoaInfo(address.trim());
+  }
+
+  @Post('restaurants')
+  async nearbyRestaurants(@Body() dto: ScoreAddressDto) {
+    if (!dto.address || dto.address.trim().length < 5) {
+      throw new BadRequestException('address is required');
+    }
+    return this.scoreService.getNearbyRestaurants(dto.address.trim());
   }
 
   @Post('place')
@@ -90,7 +120,16 @@ export class ScoreController {
     );
 
     if (cachedResult) {
-      return cachedResult;
+      const meta = (cachedResult.metadata ?? {}) as Record<string, unknown>;
+      return {
+        score: cachedResult.score,
+        summary: cachedResult.summary,
+        rent: meta.rent ?? null,
+        rentRangeLow: meta.rentRangeLow ?? null,
+        rentRangeHigh: meta.rentRangeHigh ?? null,
+        comparables: meta.comparables ?? [],
+        subjectProperty: meta.subjectProperty ?? null,
+      };
     }
 
     const res = await this.scoreService.scoreCategory(
@@ -98,9 +137,15 @@ export class ScoreController {
       location,
       this.getIpAddress(req),
     );
+    const meta = (res.card.metadata ?? {}) as Record<string, unknown>;
     return {
       score: res.card.score,
       summary: res.card.summary,
+      rent: meta.rent ?? null,
+      rentRangeLow: meta.rentRangeLow ?? null,
+      rentRangeHigh: meta.rentRangeHigh ?? null,
+      comparables: meta.comparables ?? [],
+      subjectProperty: meta.subjectProperty ?? null,
     };
   }
 

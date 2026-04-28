@@ -123,6 +123,7 @@ export class AuthService {
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user) throw new UnauthorizedException('User not found');
 
+    if (dto.name) user.name = dto.name;
     user.housingIntent = dto.housingIntent;
     user.isStudent = dto.isStudent;
     user.university = dto.isStudent ? (dto.university ?? null) : null;
