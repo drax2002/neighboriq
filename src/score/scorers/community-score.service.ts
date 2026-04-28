@@ -64,29 +64,23 @@ export class CommunityScoreService {
           D = Weak
           F = Poor
 
-          Return ONLY raw JSON in this exact format with no markdown, no backticks, and no extra text:
+          Return ONLY a raw JSON object. No markdown, no backticks, no extra text. The metadata field must be a nested object (not a string):
 
           {
-            "score": number,
-            "grade": "A/B/C/D/F",
-            "summary": "plain-English summary of neighborhood vibe and community sentiment (maximum 7-8 words)",
-            "metadata": "{"themes":"A community summary like: Residents consistently highlight walkability and historic charm. Several threads praise transit access, though parking can be tight on weekends. The area feels safe and lively with a strong community around local parks","sentiment":{"positive":51,"neutral":24,"negative":25},"verdict":"Leaning [positive/negative/neutral]"}"
+            "score": 7,
+            "grade": "B",
+            "summary": "Friendly, walkable neighborhood with mixed reviews (8-10 words summary)",
+            "metadata": {
+              "themes": "Residents highlight walkability and local parks. Some concerns about noise on weekends.",
+              "sentiment": { "positive": 55, "neutral": 25, "negative": 20 },
+              "verdict": "Leaning positive"
+            }
           }
 
-          Rules for metadata:
-          - metadata must be a valid JSON-encoded string, not a nested object
-          - inside that JSON string include:
-            - "themes": A summary of result of scraping from Reddit/City-Data/other web platforms
-            - "sentiment": object with integer percentages that add up to 100
-            - "verdict": one of "Leaning positive", "Leaning neutral", or "Leaning negative"
-
-          Respond ONLY with a valid JSON object. No markdown, no explanation, no preamble. The response must start with { and end with }.
-          {
-            "score": number,
-            "grade": string,
-            "summary": string,
-            "metadata": object
-          }
+          Rules:
+          - sentiment percentages must be integers that add up to exactly 100
+          - verdict must be exactly one of: "Leaning positive", "Leaning neutral", "Leaning negative"
+          - metadata is a nested JSON object, NOT a string
           `,
         },
       ],
@@ -110,16 +104,15 @@ export class CommunityScoreService {
     const parsed = JSON.parse(jsonMatch[0]) as {
       score: number;
       grade: string;
-      metadata: string;
+      summary: string;
+      metadata: unknown;
     };
 
-    const jsonMatchMetadata = parsed.metadata.match(/\{[\s\S]*\}/);
+    const metadataParsed = MetadataInnerSchema.safeParse(parsed.metadata);
 
     const result = ScoreCardSchema.parse({
       ...parsed,
-      metadata: jsonMatchMetadata
-        ? MetadataInnerSchema.parse(JSON.parse(jsonMatchMetadata[0]))
-        : {},
+      metadata: metadataParsed.success ? metadataParsed.data : {},
     });
 
     return result;

@@ -34,7 +34,8 @@ export type ScoreCategory =
   | 'cost'
   | 'community'
   | 'disaster'
-  | 'nightlife';
+  | 'nightlife'
+  | 'hoa';
 
 export type ScoreCards = Record<ScoreCategory, ScoreCard>;
 

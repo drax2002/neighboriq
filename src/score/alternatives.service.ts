@@ -106,7 +106,7 @@ export class AlternativesService {
       mainRent !== null ? this.rentToAffordabilityScore(mainRent) : 11 - mainCostScore;
 
     const scored = await Promise.all(
-      candidates.slice(0, 8).map(
+      candidates.slice(0, 3).map(
         async (candidate): Promise<[Alternative, number] | null> => {
           const distMiles = this.haversineDistanceMiles(
             mainLat,
