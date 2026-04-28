@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class UpdateMetadataScoreResultsTable1777006974558 implements MigrationInterface {
-  name = 'UpdateMetadataScoreResultsTable1777006974558';
+export class UpdateMetadataScoreResultsTable1777200000000 implements MigrationInterface {
+  name = 'UpdateMetadataScoreResultsTable1777200000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(

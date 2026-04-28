@@ -17,8 +17,16 @@ const getRequiredNumberEnv = (name: string): number => {
   return value;
 };
 
+const getSslConfig = () =>
+  process.env.DB_SSL === 'true'
+    ? {
+        rejectUnauthorized: false,
+      }
+    : false;
+
 export default new DataSource({
   type: 'postgres',
+
   host: getRequiredEnv('DB_HOST'),
   port: getRequiredNumberEnv('DB_PORT'),
   username: getRequiredEnv('DB_USERNAME'),
@@ -30,4 +38,5 @@ export default new DataSource({
       ? ['dist/database/migrations/*.js']
       : ['src/database/migrations/*.ts'],
   synchronize: false,
+  ssl: getSslConfig(),
 });

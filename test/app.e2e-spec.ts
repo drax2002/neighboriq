@@ -44,6 +44,9 @@ type MeResponse = {
   };
 };
 
+const withOriginHeader = (req: request.Test) =>
+  req.set('x-origin-verify', process.env.ORIGIN_SECRET!);
+
 describe('Auth (e2e)', () => {
   let app: INestApplication | undefined;
   let dataSource: DataSource | undefined;
@@ -59,6 +62,7 @@ describe('Auth (e2e)', () => {
   };
 
   const uniqueEmail = `user-${Date.now()}@example.com`;
+  const testDatabaseName = `neighbour_iq_test_auth_${Date.now()}`;
   const signUpPayload = {
     name: 'Test User',
     email: uniqueEmail,
@@ -71,7 +75,7 @@ describe('Auth (e2e)', () => {
   beforeAll(async () => {
     console.log('[e2e] Starting PostgreSQL test container...');
     const containerBuilder = new PostgreSqlContainer('postgres:16-alpine')
-      .withDatabase('neighbour_iq_test')
+      .withDatabase(testDatabaseName)
       .withUsername('postgres')
       .withPassword('postgres');
     if (shouldReuseContainer) {
@@ -130,8 +134,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('creates user, stores confirmation details, and sends email confirmation', async () => {
-    const response = await request(httpServer!)
-      .post('/auth/sign-up')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/auth/sign-up'),
+    )
       .send(signUpPayload)
       .expect(201);
 
@@ -169,8 +174,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('rejects duplicate sign-up requests', async () => {
-    const response = await request(httpServer!)
-      .post('/auth/sign-up')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/auth/sign-up'),
+    )
       .send(signUpPayload)
       .expect(400);
 
@@ -181,8 +187,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('rejects sign-in before email confirmation', async () => {
-    const response = await request(httpServer!)
-      .post('/auth/sign-in')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/auth/sign-in'),
+    )
       .send({
         email: signUpPayload.email,
         password: signUpPayload.password,
@@ -195,8 +202,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('rejects email confirmation with an invalid token', async () => {
-    const response = await request(httpServer!)
-      .get('/auth/confirm-email')
+    const response = await withOriginHeader(
+      request(httpServer!).get('/auth/confirm-email'),
+    )
       .query({ token: 'invalid-token' })
       .expect(400);
 
@@ -211,8 +219,9 @@ describe('Auth (e2e)', () => {
       [new Date(Date.now() - 60_000), signUpPayload.email],
     );
 
-    const response = await request(httpServer!)
-      .get('/auth/confirm-email')
+    const response = await withOriginHeader(
+      request(httpServer!).get('/auth/confirm-email'),
+    )
       .query({ token: emailConfirmationToken })
       .expect(400);
 
@@ -227,8 +236,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('confirms email successfully and clears confirmation fields', async () => {
-    const response = await request(httpServer!)
-      .get('/auth/confirm-email')
+    const response = await withOriginHeader(
+      request(httpServer!).get('/auth/confirm-email'),
+    )
       .query({ token: emailConfirmationToken })
       .expect(200);
 
@@ -250,8 +260,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('signs in confirmed user successfully', async () => {
-    const response = await request(httpServer!)
-      .post('/auth/sign-in')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/auth/sign-in'),
+    )
       .send({
         email: signUpPayload.email,
         password: signUpPayload.password,
@@ -264,8 +275,9 @@ describe('Auth (e2e)', () => {
   });
 
   it('rejects sign-in with invalid credentials', async () => {
-    const response = await request(httpServer!)
-      .post('/auth/sign-in')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/auth/sign-in'),
+    )
       .send({
         email: signUpPayload.email,
         password: 'wrong-password',
@@ -278,8 +290,7 @@ describe('Auth (e2e)', () => {
   });
 
   it('returns 401 for protected route with missing token', () => {
-    return request(httpServer!)
-      .get('/auth/me')
+    return withOriginHeader(request(httpServer!).get('/auth/me'))
       .expect(401)
       .expect(({ body }: { body: ErrorResponse }) => {
         expect(body.message).toBe('Missing bearer token');
@@ -287,8 +298,7 @@ describe('Auth (e2e)', () => {
   });
 
   it('returns 401 for protected route with invalid token', () => {
-    return request(httpServer!)
-      .get('/auth/me')
+    return withOriginHeader(request(httpServer!).get('/auth/me'))
       .set('Authorization', 'Bearer invalid-token')
       .expect(401)
       .expect(({ body }: { body: ErrorResponse }) => {
@@ -297,8 +307,7 @@ describe('Auth (e2e)', () => {
   });
 
   it('allows protected route with valid bearer token', () => {
-    return request(httpServer!)
-      .get('/auth/me')
+    return withOriginHeader(request(httpServer!).get('/auth/me'))
       .set('Authorization', `Bearer ${createdAccessToken}`)
       .expect(200)
       .expect(({ body }: { body: MeResponse }) => {
@@ -337,13 +346,23 @@ describe('Auth (e2e)', () => {
       ],
     );
 
-    await request(httpServer!)
-      .get('/auth/me')
+    await withOriginHeader(request(httpServer!).get('/auth/me'))
       .set('Authorization', `Bearer ${createdAccessToken}`)
       .expect(200)
       .expect(({ body }: { body: MeResponse }) => {
         expect(body.user.email).toBe(signUpPayload.email);
         expect(body.user.hasPaidSubscription).toBe(true);
+      });
+  });
+
+  it('blocks requests without the origin verification header', () => {
+    return request(httpServer!)
+      .get('/auth/me')
+      .expect(403)
+      .expect(({ body }: { body: ErrorResponse }) => {
+        expect(body.message).toBe(
+          'Direct access blocked. Only AWS CloudFront Distribution can access',
+        );
       });
   });
 });
