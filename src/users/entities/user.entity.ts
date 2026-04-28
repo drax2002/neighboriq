@@ -33,7 +33,7 @@ export class User {
   emailConfirmationToken: string | null;
 
   @Column({
-    type: 'timestamp',
+    type: 'timestamptz',
     nullable: true,
   })
   emailConfirmationExpires: Date | null;

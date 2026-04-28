@@ -112,9 +112,9 @@ export class AuthService {
         isEmailConfirmed: user.isEmailConfirmed,
         isOnboarded: user.isOnboarded,
         isStudent: user.isStudent,
-      university: user.university,
-      housingIntent: user.housingIntent,
-      preferences: user.preferences,
+        university: user.university,
+        housingIntent: user.housingIntent,
+        preferences: user.preferences,
       },
     };
   }
@@ -150,10 +150,14 @@ export class AuthService {
       throw new BadRequestException('Invalid token');
     }
 
-    if (
-      !user.emailConfirmationExpires ||
-      user.emailConfirmationExpires < new Date()
-    ) {
+    if (!user.emailConfirmationExpires) {
+      throw new BadRequestException('Token expired');
+    }
+
+    const now = new Date();
+    const expires = new Date(user.emailConfirmationExpires.toISOString());
+
+    if (expires.getTime() < now.getTime()) {
       throw new BadRequestException('Token expired');
     }
 
