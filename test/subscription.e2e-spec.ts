@@ -59,6 +59,9 @@ type SubscriptionRow = {
   currentPeriodEnd: Date | null;
 };
 
+const withOriginHeader = (req: request.Test) =>
+  req.set('x-origin-verify', process.env.ORIGIN_SECRET!);
+
 describe('Subscriptions (e2e)', () => {
   let app: INestApplication | undefined;
   let dataSource: DataSource | undefined;
@@ -107,6 +110,7 @@ describe('Subscriptions (e2e)', () => {
   };
 
   const uniqueEmail = `subscription-user-${Date.now()}@example.com`;
+  const testDatabaseName = `neighbour_iq_test_subscription_${Date.now()}`;
   const signUpPayload = {
     name: 'Subscription Test User',
     email: uniqueEmail,
@@ -145,7 +149,7 @@ describe('Subscriptions (e2e)', () => {
 
     console.log('[e2e] Starting PostgreSQL test container...');
     const containerBuilder = new PostgreSqlContainer('postgres:16-alpine')
-      .withDatabase('neighbour_iq_test')
+      .withDatabase(testDatabaseName)
       .withUsername('postgres')
       .withPassword('postgres');
     if (shouldReuseContainer) {
@@ -211,8 +215,9 @@ describe('Subscriptions (e2e)', () => {
     stripeSubscriptionsUpdate.mockResolvedValue(cancelingStripeSubscription);
     stripeWebhooksConstructEvent.mockImplementation(() => latestWebhookEvent);
 
-    const signUpResponse = await request(httpServer)
-      .post('/auth/sign-up')
+    const signUpResponse = await withOriginHeader(
+      request(httpServer).post('/auth/sign-up'),
+    )
       .send(signUpPayload)
       .expect(201);
 
@@ -231,13 +236,13 @@ describe('Subscriptions (e2e)', () => {
 
     userId = user.id;
 
-    await request(httpServer)
-      .get('/auth/confirm-email')
+    await withOriginHeader(request(httpServer).get('/auth/confirm-email'))
       .query({ token: user.emailConfirmationToken })
       .expect(200);
 
-    const signInResponse = await request(httpServer)
-      .post('/auth/sign-in')
+    const signInResponse = await withOriginHeader(
+      request(httpServer).post('/auth/sign-in'),
+    )
       .send({
         email: signUpPayload.email,
         password: signUpPayload.password,
@@ -277,8 +282,9 @@ describe('Subscriptions (e2e)', () => {
   });
 
   it('creates a checkout session and stores stripe customer id on the user', async () => {
-    const response = await request(httpServer!)
-      .post('/subscriptions/checkout')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/subscriptions/checkout'),
+    )
       .set('Authorization', `Bearer ${accessToken}`)
       .send({
         successUrl: 'https://app.example.com/success',
@@ -324,8 +330,9 @@ describe('Subscriptions (e2e)', () => {
       },
     } as unknown as Stripe.Event;
 
-    const response = await request(httpServer!)
-      .post('/webhooks/stripe')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/webhooks/stripe'),
+    )
       .set('stripe-signature', 'sig_test_123')
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({}));
@@ -360,8 +367,9 @@ describe('Subscriptions (e2e)', () => {
   });
 
   it('returns the current subscription status for the authenticated user', async () => {
-    const response = await request(httpServer!)
-      .get('/subscriptions/status')
+    const response = await withOriginHeader(
+      request(httpServer!).get('/subscriptions/status'),
+    )
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
 
@@ -373,8 +381,9 @@ describe('Subscriptions (e2e)', () => {
   });
 
   it('cancels the active subscription at period end and updates persisted state', async () => {
-    const response = await request(httpServer!)
-      .post('/subscriptions/cancel')
+    const response = await withOriginHeader(
+      request(httpServer!).post('/subscriptions/cancel'),
+    )
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(201);
 

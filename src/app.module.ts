@@ -1,8 +1,9 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { OriginVerifyMiddleware } from './common/middleware/origin-verify.middleware';
 import { ScoreModule } from './score/score.module';
 import { StripeModule } from './stripe/stripe.module';
 import { SubscriptionModule } from './subscriptions/subscription.module';
@@ -24,6 +25,13 @@ const getRequiredNumberEnv = (name: string): number => {
   return value;
 };
 
+const getSslConfig = () =>
+  process.env.DB_SSL === 'true'
+    ? {
+        rejectUnauthorized: false,
+      }
+    : false;
+
 @Module({
   imports: [
     TypeOrmModule.forRoot({
@@ -35,6 +43,7 @@ const getRequiredNumberEnv = (name: string): number => {
       database: getRequiredEnv('DB_NAME'),
       autoLoadEntities: true,
       synchronize: false,
+      ssl: getSslConfig(),
     }),
     AuthModule,
     ScoreModule,
@@ -45,4 +54,8 @@ const getRequiredNumberEnv = (name: string): number => {
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(OriginVerifyMiddleware).forRoutes('*');
+  }
+}
