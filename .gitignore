@@ -28,3 +28,6 @@ server/data/users.json
 *.njsproj
 *.sln
 *.sw?
+
+# Local Claude Code worktrees
+.claude/
