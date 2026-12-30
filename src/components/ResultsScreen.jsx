@@ -29,18 +29,24 @@ const PLATFORM_BADGES = {
 }
 
 function CommunityVibeBlock({ address, communityVibe }) {
-  if (!communityVibe?.sentiment || !communityVibe?.posts?.length) {
-    return null
+  const { sentiment, posts = [], summary } = communityVibe ?? {}
+
+  if (!sentiment && !summary) {
+    return (
+      <div className="results-vibe results-vibe-rich">
+        <p className="results-vibe-label">Community vibe</p>
+        <p className="results-vibe-text">Community insight is unavailable right now.</p>
+      </div>
+    )
   }
 
-  const { sentiment, posts, summary } = communityVibe
-  const chartAria = `Social sentiment: ${sentiment.positive}% positive, ${sentiment.neutral}% neutral, ${sentiment.negative}% negative.`
+  const chartAria = sentiment && `Social sentiment: ${sentiment.positive}% positive, ${sentiment.neutral}% neutral, ${sentiment.negative}% negative.`
 
   return (
     <div className="results-vibe results-vibe-rich">
       <p className="results-vibe-label">Community vibe</p>
 
-      <div className="vibe-emoji-chart" role="img" aria-label={chartAria}>
+      {sentiment && <div className="vibe-emoji-chart" role="img" aria-label={chartAria}>
         <p className="vibe-emoji-chart-heading">Social sentiment snapshot</p>
         {[
           { emoji: '😊', pct: sentiment.positive, cls: 'vibe-bar-pos', key: 'pos' },
@@ -56,10 +62,11 @@ function CommunityVibeBlock({ address, communityVibe }) {
           </div>
         ))}
         <p className="vibe-emoji-chart-label">{sentiment.label}</p>
-      </div>
+      </div>}
 
-      <p className="results-vibe-text results-vibe-summary">{summary}</p>
+      {summary && <p className="results-vibe-text results-vibe-summary">{summary}</p>}
 
+      {posts.length > 0 && <>
       <p className="vibe-posts-section-label">What people are saying</p>
       <ul className="vibe-posts" aria-label={`Posts mentioning ${address}`}>
         {posts.map((p) => {
@@ -91,6 +98,7 @@ function CommunityVibeBlock({ address, communityVibe }) {
           )
         })}
       </ul>
+      </>}
     </div>
   )
 }
@@ -100,6 +108,7 @@ export function ResultsScreen({
   address,
   profileLabel,
   overallScore,
+  categoriesScored,
   pointsEarned,
   rows,
   vibeText,
@@ -226,8 +235,8 @@ export function ResultsScreen({
             <div className="results-score-num">
               <span className="results-score-big">{overallScore}</span>
               <span className="results-score-sep">/ 10</span>
-            
             </div>
+            <p className="results-score-basis">Based on {categoriesScored} of 7 categories</p>
           </div>
 
           {/* Bottom — badge + address */}
@@ -271,19 +280,21 @@ export function ResultsScreen({
         {/* Score grid — 2 columns */}
         <div className="results-score-grid">
           {rows.filter((r) => r.kind === 'score').map((row) => {
-            const barPct = Math.min(100, (parseFloat(row.score) / 10) * 100)
+            const unavailable = row.score === null
+            const barPct = unavailable ? 0 : Math.min(100, (parseFloat(row.score) / 10) * 100)
             return (
               <div key={row.name} className="results-score-card">
                 <div className="results-score-card-header">
                   <div>
                     <h2 className="results-score-card-name">{row.name}</h2>
                     <p className="results-score-card-api">{row.api}</p>
+                    {unavailable && <p className="results-score-card-unavailable">Unavailable</p>}
                   </div>
                   <span
                     className="results-score-card-val"
-                    style={{ color: scoreColor(row.earned) }}
+                    style={{ color: unavailable ? 'rgba(255, 255, 255, 0.45)' : scoreColor(row.earned) }}
                   >
-                    {row.score}
+                    {unavailable ? '—' : row.score}
                   </span>
                 </div>
                 <div className="results-score-card-bar">

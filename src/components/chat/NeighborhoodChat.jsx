@@ -19,8 +19,9 @@ function scoreLevel(score) {
   return 'below average'
 }
 
+/** Finds a category that has a score. A failed category (null score) counts as not found. */
 function findRow(rows, name) {
-  return rows?.find((r) => r.name === name)
+  return rows?.find((r) => r.name === name && r.score !== null)
 }
 
 function getAnswer(id, { rows, overallScore, vibeText, address }) {
@@ -28,7 +29,13 @@ function getAnswer(id, { rows, overallScore, vibeText, address }) {
     case 'overall': {
       const positives = (rows || []).filter((r) => parseFloat(r.score) >= 7.0).map((r) => r.name.toLowerCase())
       const concerns  = (rows || []).filter((r) => parseFloat(r.score) < 5.5).map((r) => r.name.toLowerCase())
-      return `${address} scores ${overallScore}/10 overall — ${scoreLevel(overallScore)} for international students. ${positives.length ? `Strong points: ${positives.join(', ')}.` : ''} ${concerns.length ? `Watch out for: ${concerns.join(', ')}.` : 'No major red flags.'}`
+      const missing   = (rows || []).filter((r) => r.score === null).map((r) => r.name.toLowerCase())
+      if (!Number.isFinite(parseFloat(overallScore))) return `There isn't enough data to give ${address} an overall score right now.`
+      const missingNote = missing.length ? ` No data right now for: ${missing.join(', ')}.` : ''
+      const concernsNote = concerns.length
+        ? `Watch out for: ${concerns.join(', ')}.`
+        : missing.length ? 'No red flags in the categories we could score.' : 'No major red flags.'
+      return `${address} scores ${overallScore}/10 overall — ${scoreLevel(overallScore)} for international students. ${positives.length ? `Strong points: ${positives.join(', ')}.` : ''} ${concernsNote}${missingNote}`
     }
     case 'crime': {
       const row = findRow(rows, 'Crime safety')
@@ -68,7 +75,7 @@ function getAnswer(id, { rows, overallScore, vibeText, address }) {
     }
     case 'community': {
       const row = findRow(rows, 'Community')
-      if (!row) return vibeText || 'Community data is not available.'
+      if (!row) return 'Community data is not available.'
       const s = parseFloat(row.score)
       if (vibeText) return `Community score: ${row.score}/10. ${vibeText}`
       if (s >= 7.0) return `Community feels welcoming (${row.score}/10). Positive resident sentiment online — good for newcomers and international students.`

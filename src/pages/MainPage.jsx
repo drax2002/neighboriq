@@ -4,13 +4,11 @@ import { AddressAutocomplete } from '../components/AddressAutocomplete'
 import { HeroMapSvg } from '../components/HeroMapSvg'
 import { MapLoadingScreen } from '../components/MapLoadingScreen'
 import { ResultsScreen } from '../components/ResultsScreen'
-import { buildFakeReport } from '../lib/fakeRatings'
 import { fetchNeighborhoodReport } from '../lib/neighborhoodApi'
 import { NavAuthWidgets } from '../components/NavAuthWidgets'
 import { useSubscription } from '../context/SubscriptionContext'
 
 /** Single audience: international students searching for housing in the US. */
-const INTERNATIONAL_STUDENT_PROFILE_ID = 'international_student'
 const INTERNATIONAL_STUDENT_PROFILE_LABEL = 'International student'
 
 const reportCats = [
@@ -45,7 +43,7 @@ function MainPage() {
   }, [phase])
 
   useEffect(() => {
-    if (phase === 'results') {
+    if (phase === 'results' || phase === 'error') {
       window.scrollTo(0, 0)
     }
   }, [phase])
@@ -69,9 +67,7 @@ function MainPage() {
     return () => io.disconnect()
   }, [phase])
 
-  const handleHeroAnalyze = (e) => {
-    e.preventDefault()
-    if (!canSubmit) return
+  const runAnalysis = () => {
     const addr = address.trim()
     setAnalysisResult(null)
     setPhase('loading')
@@ -79,8 +75,8 @@ function MainPage() {
     // Minimum display time so the loading animation isn't jarring
     const minWait = new Promise((r) => setTimeout(r, MIN_LOADING_MS))
 
-    // Real API — falls back to fake automatically if unreachable
-    const reportPromise = fetchNeighborhoodReport(addr, INTERNATIONAL_STUDENT_PROFILE_ID)
+    // Rejects if every category fails
+    const reportPromise = fetchNeighborhoodReport(addr)
 
     // Transition to results only after real scores + min wait are both done
     Promise.all([reportPromise, minWait])
@@ -88,10 +84,16 @@ function MainPage() {
         setAnalysisResult(report)
         setPhase('results')
       })
-      .catch(() => {
-        setAnalysisResult(buildFakeReport(addr, INTERNATIONAL_STUDENT_PROFILE_ID))
-        setPhase('results')
+      .catch((err) => {
+        console.error('[NeighborIQ] Analysis failed:', err)
+        setPhase('error')
       })
+  }
+
+  const handleHeroAnalyze = (e) => {
+    e.preventDefault()
+    if (!canSubmit) return
+    runAnalysis()
   }
 
   const handleTryFreeClick = (e) => {
@@ -123,9 +125,30 @@ function MainPage() {
     })
   }
 
-  if (phase === 'results') {
-    const snapshot =
-      analysisResult ?? buildFakeReport(address.trim(), INTERNATIONAL_STUDENT_PROFILE_ID)
+  if (phase === 'error') {
+    return (
+      <div className="results-page">
+        <div className="results-content results-error" role="alert">
+          <h1>We couldn&apos;t load this report</h1>
+          <p>
+            No scores came back for {address.trim()}. The service may be down, so please try again
+            in a moment.
+          </p>
+          <div className="results-actions">
+            <button type="button" className="results-action-download" onClick={runAnalysis}>
+              Try again
+            </button>
+            <button type="button" className="results-action-ghost" onClick={handleBackFromResults}>
+              Search another address
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (phase === 'results' && analysisResult) {
+    const snapshot = analysisResult
     /** Local news first, then crime → amenities → transit → cost → community → disaster → nightlife */
     const RESULT_LAYOUT = [
       { kind: 'score', catIndex: 0 },
@@ -156,6 +179,7 @@ function MainPage() {
         address={address}
         profileLabel={profileLabel}
         overallScore={snapshot.overallScore}
+        categoriesScored={snapshot.categoriesScored}
         pointsEarned={snapshot.pointsEarned}
         rows={resultRows}
         vibeText={snapshot.vibeText}

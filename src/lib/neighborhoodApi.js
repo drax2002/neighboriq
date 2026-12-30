@@ -1,5 +1,3 @@
-import { buildCommunityVibe, buildFakeReport } from './fakeRatings'
-
 /**
  * Maps 1-to-1 with reportCats in MainPage.jsx:
  * [0] Crime safety  [1] Amenities  [2] Disaster risk
@@ -27,24 +25,18 @@ async function fetchCategory(path, address) {
 
 /**
  * Fetch all 7 neighborhood scores from the real API in parallel.
- * Falls back to fake data for any category that fails, and falls back
- * to the full fake report if the API is completely unreachable.
- *
- * Returns the same shape as buildFakeReport() so ResultsScreen needs no changes.
+ * A category that fails gets a null score (shown as "Unavailable").
+ * Throws if every category fails, so the caller can show an error screen.
  */
-export async function fetchNeighborhoodReport(address, lifestyleId) {
+export async function fetchNeighborhoodReport(address) {
   const results = await Promise.allSettled(
     CATEGORY_ENDPOINTS.map((path) => fetchCategory(path, address)),
   )
 
   const allFailed = results.every((r) => r.status === 'rejected')
   if (allFailed) {
-    console.warn('[NeighborIQ] Score API unreachable — using demo data')
-    return { ...buildFakeReport(address, lifestyleId), fromApi: false }
+    throw new Error('Every score category failed')
   }
-
-  const normalized = `${address.trim().toLowerCase()}|${lifestyleId}`
-  const fake = buildFakeReport(address, lifestyleId)
 
   let mapLat = null
   let mapLon = null
@@ -75,25 +67,22 @@ export async function fetchNeighborhoodReport(address, lifestyleId) {
     console.log('[NeighborIQ] rentData:', rentData)
   }
 
-  const scores = results.map((r, i) => {
+  const scores = results.map((r) => {
     if (r.status === 'fulfilled') {
       const val = parseFloat(r.value?.score)
       if (Number.isFinite(val)) return Math.min(10, Math.max(0, val)).toFixed(1)
     }
-    return fake.scores[i]
+    return null
   })
 
   const earned = scores.map((s) => parseFloat(s) >= 7.0)
   const pointsEarned = earned.filter(Boolean).length
 
-  // Use the real community summary as vibeText (index 6), fall back to crime or fake
+  // Use the real community summary as vibeText (index 6), fall back to another real summary
   const summaries = results.map((r) =>
     r.status === 'fulfilled' ? (r.value?.summary ?? '') : '',
   )
-  const fallbackVibeText =
-    summaries[6] ||
-    summaries.find((s) => s) ||
-    fake.vibeText
+  const fallbackVibeText = summaries[6] || summaries.find((s) => s) || ''
 
   // Fetch nearby restaurants in parallel with overall score
   let restaurantData = null
@@ -105,6 +94,8 @@ export async function fetchNeighborhoodReport(address, lifestyleId) {
 
   // Fetch overall score from POST /score (reads DB results saved by category calls above)
   let overallScore
+  // Cards that loaded; replaced by the API's own count when it returns the overall score
+  let categoriesScored = scores.filter((s) => s !== null).length
   let vibeText = fallbackVibeText
   let summaryLines = null
   let pictureUrl = null
@@ -119,6 +110,7 @@ export async function fetchNeighborhoodReport(address, lifestyleId) {
       const overall = await overallRes.json()
       if (Number.isFinite(parseFloat(overall?.score))) {
         overallScore = Math.min(9.9, Math.max(0, parseFloat(overall.score))).toFixed(1)
+        categoriesScored = overall.categoriesScored ?? categoriesScored
       }
       if (overall?.summary) {
         if (Array.isArray(overall.summary)) {
@@ -140,27 +132,36 @@ export async function fetchNeighborhoodReport(address, lifestyleId) {
   }
 
   if (!overallScore) {
-    const avg = scores.reduce((a, s) => a + parseFloat(s), 0) / scores.length
-    overallScore = Math.min(9.9, Math.max(0, Math.round(avg * 10) / 10)).toFixed(1)
+    const available = scores.filter((s) => s !== null)
+    if (available.length > 0) {
+      const avg = available.reduce((a, s) => a + parseFloat(s), 0) / available.length
+      overallScore = Math.min(9.9, Math.max(0, Math.round(avg * 10) / 10)).toFixed(1)
+    } else {
+      overallScore = '—'
+    }
   }
 
   const communityApiData = results[6]?.status === 'fulfilled' ? results[6].value : null
   const realSentiment = communityApiData?.metadata?.sentiment
-  const fakeCommunity = buildCommunityVibe(normalized, summaries[6] || vibeText)
-  const communityVibe =
+  const hasSentiment =
     realSentiment?.positive != null &&
     realSentiment?.neutral != null &&
     realSentiment?.negative != null
-      ? {
-          ...fakeCommunity,
-          sentiment: {
-            positive: realSentiment.positive,
-            neutral: realSentiment.neutral,
-            negative: realSentiment.negative,
-            label: communityApiData.metadata.verdict ?? fakeCommunity.sentiment.label,
-          },
-        }
-      : fakeCommunity
+  // null when the community call failed. The API doesn't return individual posts.
+  const communityVibe = communityApiData
+    ? {
+        summary: summaries[6],
+        sentiment: hasSentiment
+          ? {
+              positive: realSentiment.positive,
+              neutral: realSentiment.neutral,
+              negative: realSentiment.negative,
+              label: communityApiData.metadata.verdict ?? '',
+            }
+          : null,
+        posts: [],
+      }
+    : null
 
   const restaurantRes = await restaurantPromise
   if (Array.isArray(restaurantRes?.restaurants) && restaurantRes.restaurants.length > 0) {
@@ -171,11 +172,11 @@ export async function fetchNeighborhoodReport(address, lifestyleId) {
     scores,
     earned,
     overallScore,
+    categoriesScored,
     pointsEarned,
     vibeText,
     summaryLines,
     communityVibe,
-    fromApi: true,
     mapLat,
     mapLon,
     pictureUrl,

@@ -12,21 +12,24 @@ export function buildReportHtml(data) {
   const generated = new Date().toLocaleString()
 
   const scoreRows = rows.filter((r) => r.kind !== 'news' && r.kind !== 'crimes')
-  const scoreNums = scoreRows.map((r) => Math.min(10, Math.max(0, parseFloat(r.score) || 0)))
+  // Failed categories have a null score: keep them out of the radar chart and tags
+  const availableRows = scoreRows.filter((r) => r.score !== null)
+  const scoreNums = availableRows.map((r) => Math.min(10, Math.max(0, parseFloat(r.score) || 0)))
 
   // ── Score ring SVG ────────────────────────────────────────────────────────
   const RING_R = 44
   const RING_C = 2 * Math.PI * RING_R
+  const hasOverall = Number.isFinite(parseFloat(overallScore))
   const scoreNum = Math.min(10, Math.max(0, parseFloat(overallScore) || 0))
   const ringOffset = RING_C * (1 - scoreNum / 10)
   const ringStroke = scoreNum >= 7 ? '#1D9E75' : scoreNum >= 5 ? '#E8A444' : '#D85A30'
 
   const ringSvg = `<svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
     <circle cx="60" cy="60" r="${RING_R}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="9"/>
-    <circle cx="60" cy="60" r="${RING_R}" fill="none" stroke="${ringStroke}" stroke-width="9"
+    ${hasOverall ? `<circle cx="60" cy="60" r="${RING_R}" fill="none" stroke="${ringStroke}" stroke-width="9"
       stroke-dasharray="${RING_C.toFixed(2)}" stroke-dashoffset="${ringOffset.toFixed(2)}"
-      transform="rotate(-90 60 60)" stroke-linecap="round"/>
-    <text x="60" y="56" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#ffffff">${scoreNum.toFixed(1)}</text>
+      transform="rotate(-90 60 60)" stroke-linecap="round"/>` : ''}
+    <text x="60" y="56" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#ffffff">${hasOverall ? scoreNum.toFixed(1) : '—'}</text>
     <text x="60" y="74" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="10" fill="#64748b">/10</text>
   </svg>`
 
@@ -49,13 +52,14 @@ export function buildReportHtml(data) {
     return `${(cx + Math.cos(angles[i]) * maxR * ratio).toFixed(1)},${(cy + Math.sin(angles[i]) * maxR * ratio).toFixed(1)}`
   }).join(' ')
 
-  const radarLabels = scoreRows.map((r, i) => {
+  const radarLabels = availableRows.map((r, i) => {
     const lx = (cx + Math.cos(angles[i]) * (maxR + 22)).toFixed(1)
     const ly = (cy + Math.sin(angles[i]) * (maxR + 22)).toFixed(1)
     return `<text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI,sans-serif" font-size="9" fill="#64748b">${escapeHtml(r.name)}</text>`
   }).join('')
 
-  const radarSvg = `<svg width="200" height="200" viewBox="-28 -28 256 256" xmlns="http://www.w3.org/2000/svg">
+  // A radar shape needs at least 3 points
+  const radarSvg = n < 3 ? '' : `<svg width="200" height="200" viewBox="-28 -28 256 256" xmlns="http://www.w3.org/2000/svg">
     ${gridPolygons}${axisLines}
     <polygon points="${scorePts}" fill="rgba(29,158,117,0.18)" stroke="#1D9E75" stroke-width="1.5"/>
     ${radarLabels}
@@ -63,19 +67,21 @@ export function buildReportHtml(data) {
 
   // ── Tags ──────────────────────────────────────────────────────────────────
   const tagList = []
-  const crimeScore   = parseFloat(scoreRows.find((r) => r.name.toLowerCase().includes('crime'))?.score) || 0
-  const transitScore = parseFloat(scoreRows.find((r) => r.name.toLowerCase().includes('transit'))?.score) || 0
-  const commScore    = parseFloat(scoreRows.find((r) => r.name.toLowerCase().includes('community'))?.score) || 0
-  const nightScore   = parseFloat(scoreRows.find((r) => r.name.toLowerCase().includes('nightlife'))?.score) || 0
+  // NaN when the category is missing, so it gets no tag at all
+  const scoreFor = (name) => parseFloat(availableRows.find((r) => r.name.toLowerCase().includes(name))?.score)
+  const crimeScore   = scoreFor('crime')
+  const transitScore = scoreFor('transit')
+  const commScore    = scoreFor('community')
+  const nightScore   = scoreFor('nightlife')
   if (transitScore >= 7.5) tagList.push('walk-friendly')
   else if (transitScore >= 5) tagList.push('moderate transit')
-  else tagList.push('car-dependent')
+  else if (transitScore < 5) tagList.push('car-dependent')
   if (crimeScore >= 7.5) tagList.push('low crime')
   else if (crimeScore >= 5) tagList.push('mid crime risk')
-  else tagList.push('higher crime area')
+  else if (crimeScore < 5) tagList.push('higher crime area')
   if (commScore >= 7) tagList.push('active community')
   else if (commScore >= 4) tagList.push('mixed community')
-  else tagList.push('quiet community')
+  else if (commScore < 4) tagList.push('quiet community')
   if (nightScore >= 7.5) tagList.push('vibrant nightlife')
 
   const pill = (text, extra = '') =>
@@ -90,27 +96,30 @@ export function buildReportHtml(data) {
 
   // ── Score bars ────────────────────────────────────────────────────────────
   const barsHtml = scoreRows.map((r) => {
+    const unavailable = r.score === null
     const s = parseFloat(r.score) || 0
-    const color = s >= 7 ? '#1D9E75' : s >= 5 ? '#E8A444' : '#D85A30'
+    const color = unavailable ? '#64748b' : s >= 7 ? '#1D9E75' : s >= 5 ? '#E8A444' : '#D85A30'
     const pct = Math.min(100, s * 10).toFixed(1)
     return `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
       <div style="width:105px;flex-shrink:0;">
         <div style="font-size:12px;font-weight:500;color:#e2e8f0;line-height:1.3;">${escapeHtml(r.name)}</div>
         <div style="font-size:10px;color:#475569;text-transform:uppercase;letter-spacing:0.04em;margin-top:1px;">${escapeHtml(r.api)}</div>
+        ${unavailable ? '<div style="font-size:10px;color:#94a3b8;margin-top:1px;">Unavailable</div>' : ''}
       </div>
       <div style="flex:1;height:5px;background:rgba(255,255,255,0.07);border-radius:3px;overflow:hidden;">
         <div style="width:${pct}%;height:100%;background:${color};border-radius:3px;"></div>
       </div>
-      <div style="width:28px;text-align:right;font-size:13px;font-weight:700;color:${color};">${escapeHtml(r.score)}</div>
+      <div style="width:28px;text-align:right;font-size:13px;font-weight:700;color:${color};">${unavailable ? '—' : escapeHtml(r.score)}</div>
     </div>`
   }).join('\n')
 
   // ── Community vibe ────────────────────────────────────────────────────────
   const platTitle = { reddit: 'Reddit', google: 'Google Maps', facebook: 'Facebook', nextdoor: 'Nextdoor', tiktok: 'TikTok' }
   let vibeInner = ''
-  if (communityVibe?.sentiment && communityVibe.posts?.length) {
+  if (communityVibe?.sentiment) {
     const s = communityVibe.sentiment
-    const postsHtml = communityVibe.posts.map((p) => {
+    const posts = communityVibe.posts ?? []
+    const postsHtml = posts.map((p) => {
       const sc = p.sentiment === 'positive' ? '#1D9E75' : p.sentiment === 'negative' ? '#D85A30' : '#E8A444'
       return `<div style="background:#0d1824;border:1px solid rgba(255,255,255,0.07);border-radius:10px;padding:12px 14px;margin-bottom:10px;">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -124,7 +133,7 @@ export function buildReportHtml(data) {
     }).join('\n')
 
     vibeInner = `
-      <p style="font-size:11px;color:#475569;margin:0 0 10px;">Reddit · Google Maps · Facebook · Nextdoor</p>
+      ${posts.length ? '<p style="font-size:11px;color:#475569;margin:0 0 10px;">Reddit · Google Maps · Facebook · Nextdoor</p>' : ''}
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
         <div style="flex:1;height:6px;border-radius:3px;overflow:hidden;display:flex;">
           <div style="width:${s.positive}%;background:#1D9E75;"></div>
@@ -143,7 +152,7 @@ export function buildReportHtml(data) {
   } else {
     vibeInner = communityVibe?.summary
       ? `<p style="font-size:13px;line-height:1.65;color:#94a3b8;margin:0;">${escapeHtml(communityVibe.summary)}</p>`
-      : ''
+      : '<p style="font-size:13px;line-height:1.65;color:#94a3b8;margin:0;">Community insight is unavailable.</p>'
   }
 
   // ── Map block ─────────────────────────────────────────────────────────────
