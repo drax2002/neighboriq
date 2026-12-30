@@ -1,6 +1,9 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import { ClaudeService } from './claude.service';
+import { AlertService } from './alert.service';
+
+const alerts = { notify: jest.fn() };
 
 const params = {
   model: 'claude-haiku-4-5',
@@ -10,7 +13,7 @@ const params = {
 
 function serviceWith(create: jest.Mock) {
   process.env.ANTHROPIC_API_KEY = 'test-key';
-  const service = new ClaudeService();
+  const service = new ClaudeService(alerts as unknown as AlertService);
   (service as unknown as { client: unknown }).client = { messages: { create } };
   return service;
 }
@@ -30,6 +33,7 @@ describe('ClaudeService', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    alerts.notify.mockClear();
     delete process.env.ANTHROPIC_API_KEY;
   });
 
@@ -85,6 +89,11 @@ describe('ClaudeService', () => {
         reason: 'credit_balance_too_low',
       }),
     ]);
+    expect(alerts.notify).toHaveBeenCalledWith(
+      'claude:credit_balance_too_low',
+      expect.stringContaining('credit balance'),
+      expect.objectContaining({ feature: 'crime' }),
+    );
   });
 
   it('labels a bad API key as invalid_api_key', async () => {
@@ -122,7 +131,7 @@ describe('ClaudeService', () => {
 
   it('does not call Claude when no API key is configured', async () => {
     delete process.env.ANTHROPIC_API_KEY;
-    const service = new ClaudeService();
+    const service = new ClaudeService(alerts as unknown as AlertService);
 
     expect(service.enabled).toBe(false);
     await expect(

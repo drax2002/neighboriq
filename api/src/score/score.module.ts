@@ -13,6 +13,7 @@ import { ScoreController } from './score.controller';
 import { ScoreService } from './score.service';
 import { SummaryService } from './summary.service';
 import { ClaudeService } from './claude.service';
+import { AlertService } from './alert.service';
 import { AuthModule } from '../auth/auth.module';
 import { ScoreResult } from './entities/score-result.entity';
 
@@ -20,6 +21,7 @@ import { ScoreResult } from './entities/score-result.entity';
   imports: [AuthModule, TypeOrmModule.forFeature([ScoreResult])],
   controllers: [ScoreController],
   providers: [
+    AlertService,
     ClaudeService,
     GeocodingService,
     AlternativesService,

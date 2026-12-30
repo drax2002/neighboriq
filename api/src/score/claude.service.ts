@@ -5,13 +5,14 @@ import {
 } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import type { MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk/resources/messages';
+import { AlertService } from './alert.service';
 
 /**
  * The one place the API talks to Claude.
  *
  * Every AI score card goes through `createJson`, so there is exactly one place that:
  * - turns a failed call into a 503 for that card only (the other cards still load),
- * - writes a structured log line that CloudWatch / Render log alerts can count,
+ * - writes a structured log line and emails an alert (AlertService),
  * - recognises "credit balance too low" so we get a low-balance alert, not just "an error".
  *
  * If ANTHROPIC_API_KEY is not set, AI cards are switched off and report "unavailable".
@@ -22,6 +23,8 @@ export class ClaudeService {
   private readonly client = process.env.ANTHROPIC_API_KEY
     ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     : null;
+
+  constructor(private readonly alerts: AlertService) {}
 
   get enabled(): boolean {
     return this.client !== null;
@@ -41,11 +44,19 @@ export class ClaudeService {
     try {
       response = await this.client.messages.create(params);
     } catch (err) {
+      const failure = this.describeError(err);
       this.logEvent('error', {
         event: 'claude_call_failed',
         feature,
-        ...this.describeError(err),
+        ...failure,
       });
+      this.alerts.notify(
+        `claude:${failure.reason}`,
+        failure.reason === 'credit_balance_too_low'
+          ? 'Anthropic credit balance is too low: AI cards are off'
+          : `Claude calls are failing (${failure.reason})`,
+        { feature, ...failure },
+      );
       throw this.unavailable(feature);
     }
 
