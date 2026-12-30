@@ -23,7 +23,7 @@ flowchart LR
 1. The API geocodes the address with Google. The Google `placeId` identifies the address from then on.
 2. Each of the 7 score cards is a separate request (`POST /score/crime`, `/score/amenities`, ...), so one slow or failing source never blocks the others.
 3. Before scoring, the API checks the **cache**: one row per `(placeId, category)` in `score_results`, reused for 30 days. A cached address costs nothing to show again.
-4. **Rules where data exists, AI where it doesn't.** Amenities, nightlife and transit (Google Places), cost (Census median rent by ZIP) and disaster risk (FEMA declarations) are scored with plain, tested rules. Only crime and community use Claude, through **`ClaudeService`** (`api/src/score/claude.service.ts`), the single place that calls the Claude API. It logs every failure and emails an alert, throttled to once per problem every 6 hours.
+4. **Rules where data exists, AI where it doesn't.** Amenities, nightlife and transit (Google Places), cost (Census median rent by ZIP, with a labeled Claude estimate as backup) and disaster risk (FEMA declarations) are scored with plain, tested rules. Only crime and community use Claude, through **`ClaudeService`** (`api/src/score/claude.service.ts`), the single place that calls the Claude API. It logs every failure and emails an alert, throttled to once per problem every 6 hours.
 5. `POST /score` returns the overall score and says how many categories it is based on.
 
 ## Run it locally

@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import z from 'zod';
+import { ClaudeService } from '../claude.service';
 import { LocationContext, ScoreCard } from '../types/score.types';
 import { clampScore, gradeFor } from '../utils/score.helpers';
 
@@ -11,6 +12,10 @@ import { clampScore, gradeFor } from '../utils/score.helpers';
 const CensusResponseSchema = z.array(z.array(z.string().nullable())).min(2);
 
 const ACS_YEAR = '2023';
+
+const RentEstimateSchema = z.object({ rent: z.number().positive() });
+
+type RentResult = { rent: number; source: string; zip?: string };
 
 /**
  * Scores cost of living from the US Census Bureau's median gross rent
@@ -21,27 +26,70 @@ const ACS_YEAR = '2023';
 export class CostScoreService {
   private readonly logger = new Logger('CostScore');
 
-  async score(location: LocationContext): Promise<ScoreCard> {
-    const zip = this.extractZip(location.formattedAddress);
-    if (!zip) {
-      throw new ServiceUnavailableException(
-        'Rent data is unavailable for this address',
-      );
-    }
+  constructor(private readonly claude: ClaudeService) {}
 
-    const rent = await this.fetchMedianRent(zip);
+  async score(location: LocationContext): Promise<ScoreCard> {
+    const { rent, source, zip } = await this.findRent(location);
     const score = this.rate(rent);
+    const estimated = source !== 'census';
 
     return {
       score,
       grade: gradeFor(score),
-      summary: this.buildSummary(score, rent),
+      summary: this.buildSummary(score, rent, estimated),
       metadata: {
-        source: `US Census ACS ${ACS_YEAR} 5-year, median gross rent`,
+        source: estimated
+          ? 'AI estimate (Census data unavailable)'
+          : `US Census ACS ${ACS_YEAR} 5-year, median gross rent`,
         zip,
         medianRent: rent,
       },
     };
+  }
+
+  /** Census median rent for the ZIP; if that fails, a Claude estimate. */
+  private async findRent(location: LocationContext): Promise<RentResult> {
+    const zip = this.extractZip(location.formattedAddress);
+    if (zip) {
+      try {
+        return { rent: await this.fetchMedianRent(zip), source: 'census', zip };
+      } catch (err) {
+        this.logger.warn(
+          JSON.stringify({
+            event: 'census_fallback',
+            zip,
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+    } else {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'census_fallback',
+          reason: 'no_zip',
+          address: location.formattedAddress,
+        }),
+      );
+    }
+
+    const estimate = RentEstimateSchema.safeParse(
+      await this.claude.createJson('cost', {
+        model: 'claude-haiku-4-5',
+        max_tokens: 100,
+        messages: [
+          {
+            role: 'user',
+            content: `Estimate the typical monthly rent for a 2-bedroom apartment near ${location.formattedAddress}, in US dollars. Return ONLY raw JSON: {"rent": number}`,
+          },
+        ],
+      }),
+    );
+    if (!estimate.success) {
+      throw new ServiceUnavailableException(
+        'Rent data is temporarily unavailable',
+      );
+    }
+    return { rent: estimate.data.rent, source: 'claude', zip };
   }
 
   /**
@@ -69,34 +117,37 @@ export class CostScoreService {
     );
 
     if (!response.ok) {
-      this.logger.error(
-        JSON.stringify({ event: 'census_failed', status: response.status }),
-      );
-      throw new ServiceUnavailableException(
-        'Rent data is temporarily unavailable',
-      );
+      throw new Error(`census_status_${response.status}`);
     }
 
-    const parsed = CensusResponseSchema.safeParse(
-      await response.json().catch(() => null),
-    );
+    const body = await response.text();
+    let json: unknown = null;
+    try {
+      json = JSON.parse(body);
+    } catch {
+      throw new Error(`census_not_json: ${body.slice(0, 120)}`);
+    }
+    const parsed = CensusResponseSchema.safeParse(json);
     const rent = parsed.success ? Number(parsed.data[1][0]) : NaN;
 
     // The Census uses large negative numbers for "no estimate".
     if (!Number.isFinite(rent) || rent <= 0) {
-      throw new ServiceUnavailableException(
-        'Rent data is unavailable for this address',
-      );
+      throw new Error('census_no_estimate');
     }
 
     return rent;
   }
 
-  private buildSummary(score: number, rent: number): string {
-    const dollars = `$${Math.round(rent).toLocaleString('en-US')}/mo`;
-    if (score >= 8) return `Affordable, median rent here is ${dollars}`;
-    if (score >= 6) return `Average cost, median rent here is ${dollars}`;
-    if (score >= 4) return `Above average cost, median rent ${dollars}`;
-    return `Expensive area, median rent here is ${dollars}`;
+  private buildSummary(
+    score: number,
+    rent: number,
+    estimated: boolean,
+  ): string {
+    const dollars = `${estimated ? '~' : ''}$${Math.round(rent).toLocaleString('en-US')}/mo`;
+    const label = estimated ? 'estimated rent' : 'median rent';
+    if (score >= 8) return `Affordable, ${label} ${dollars}`;
+    if (score >= 6) return `Average cost, ${label} ${dollars}`;
+    if (score >= 4) return `Above average cost, ${label} ${dollars}`;
+    return `Expensive area, ${label} ${dollars}`;
   }
 }

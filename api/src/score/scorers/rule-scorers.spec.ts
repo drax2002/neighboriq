@@ -4,8 +4,10 @@ import { NightlifeScoreService } from './nightlife-score.service';
 import { TransitScoreService } from './transit-score.service';
 
 describe('rule-based scorers', () => {
+  const claude = { createJson: jest.fn() };
+
   it('cost: cheaper rent scores higher, clamped to 1-10', () => {
-    const cost = new CostScoreService();
+    const cost = new CostScoreService(claude as never);
     expect(cost.rate(700)).toBe(10);
     expect(cost.rate(1400)).toBe(7.6);
     expect(cost.rate(5000)).toBe(1);
@@ -38,14 +40,24 @@ describe('rule-based scorers', () => {
   });
 
   it('cost: reads the ZIP from a Google formatted address', () => {
-    const cost = new CostScoreService();
+    const cost = new CostScoreService(claude as never);
     expect(cost.extractZip('1 Main St, Worcester, MA 01610, USA')).toBe(
       '01610',
     );
     expect(cost.extractZip('Worcester, MA, USA')).toBeUndefined();
   });
 
-  it('cost 503s without a ZIP, nightlife 503s without a key', async () => {
+  it('cost falls back to a Claude estimate when there is no ZIP', async () => {
+    claude.createJson.mockResolvedValueOnce({ rent: 1400 });
+    const card = await new CostScoreService(claude as never).score({
+      formattedAddress: 'Worcester, MA, USA',
+    } as never);
+    expect(card.score).toBe(7.6);
+    expect(card.summary).toContain('estimated rent ~$1,400/mo');
+  });
+
+  it('cost 503s when Claude also fails, nightlife 503s without a key', async () => {
+    claude.createJson.mockResolvedValueOnce({ nope: true });
     delete process.env.GOOGLE_GEOCODING_API_KEY;
     const location = {
       formattedAddress: '1 Main St, Worcester, MA',
@@ -54,9 +66,9 @@ describe('rule-based scorers', () => {
       city: 'Worcester',
       stateCode: 'MA',
     } as never;
-    await expect(new CostScoreService().score(location)).rejects.toThrow(
-      'Rent data is unavailable for this address',
-    );
+    await expect(
+      new CostScoreService(claude as never).score(location),
+    ).rejects.toThrow('Rent data is temporarily unavailable');
     await expect(new NightlifeScoreService().score(location)).rejects.toThrow(
       'Nightlife data is temporarily unavailable',
     );
