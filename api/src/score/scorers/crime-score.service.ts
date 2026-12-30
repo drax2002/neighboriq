@@ -19,13 +19,13 @@ export class CrimeScoreService {
           role: 'user',
           content: `Score the crime safety of this address: ${location.formattedAddress}.
 
-          Use your knowledge of crime patterns by neighborhood in Worcester, MA.
+          Use your knowledge of crime patterns by neighborhood in ${location.city}, ${location.stateCode}.
           Consider the specific street and surrounding area (e.g. Vernon St differs from Chandler St).
 
           Scoring guidelines:
           10 = Very safe, very low incidents
           7–9 = Below average crime, generally safe
-          4–6 = Average crime level for Worcester
+          4–6 = Average crime level for ${location.city}
           1–3 = High crime, frequent incidents
 
           Return ONLY a raw JSON object. No markdown, no explanation, no code fences.

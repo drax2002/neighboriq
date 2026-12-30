@@ -1,4 +1,11 @@
-import { BadRequestException, Body, Controller, Get, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ScoreAddressDto } from './dto/score-address.dto';
 import { ScoreService } from './score.service';
 
@@ -18,12 +25,12 @@ export class ScoreController {
     }
     return this.scoreService.getAlternatives(dto.address.trim());
   }
-  
+
   @Get('autocomplete')
-autocomplete(@Query('q') q: string) {
-  if (!q || q.trim().length < 3) return [];
-  return this.scoreService.getAutocomplete(q.trim());
-}
+  autocomplete(@Query('q') q: string) {
+    if (!q || q.trim().length < 3) return [];
+    return this.scoreService.getAutocomplete(q.trim());
+  }
 
   @Get('hoa')
   async scoreHoa(@Query('address') address: string) {
@@ -51,25 +58,35 @@ autocomplete(@Query('q') q: string) {
 
   @Post('crime')
   async scoreCrime(@Body() dto: ScoreAddressDto) {
-    const { score, summary } = await this.scoreService.getCategoryScore('crime', dto.address);
+    const { score, summary } = await this.scoreService.getCategoryScore(
+      'crime',
+      dto.address,
+    );
     return { score, summary };
   }
 
   @Post('amenities')
   async scoreAmenities(@Body() dto: ScoreAddressDto) {
-    const { score, summary } = await this.scoreService.getCategoryScore('amenities', dto.address);
+    const { score, summary } = await this.scoreService.getCategoryScore(
+      'amenities',
+      dto.address,
+    );
     return { score, summary };
   }
 
   @Post('transit')
   async scoreTransit(@Body() dto: ScoreAddressDto) {
-    const { score, summary } = await this.scoreService.getCategoryScore('transit', dto.address);
+    const { score, summary } = await this.scoreService.getCategoryScore(
+      'transit',
+      dto.address,
+    );
     return { score, summary };
   }
 
   @Post('cost')
   async scoreCost(@Body() dto: ScoreAddressDto) {
-    const { score, summary, metadata } = await this.scoreService.getCategoryScore('cost', dto.address);
+    const { score, summary, metadata } =
+      await this.scoreService.getCategoryScore('cost', dto.address);
     const meta = (metadata ?? {}) as Record<string, unknown>;
     return {
       score,
@@ -89,13 +106,19 @@ autocomplete(@Query('q') q: string) {
 
   @Post('disaster')
   async scoreDisaster(@Body() dto: ScoreAddressDto) {
-    const { score, summary } = await this.scoreService.getCategoryScore('disaster', dto.address);
+    const { score, summary } = await this.scoreService.getCategoryScore(
+      'disaster',
+      dto.address,
+    );
     return { score, summary };
   }
 
   @Post('nightlife')
   async scoreNightlife(@Body() dto: ScoreAddressDto) {
-    const { score, summary } = await this.scoreService.getCategoryScore('nightlife', dto.address);
+    const { score, summary } = await this.scoreService.getCategoryScore(
+      'nightlife',
+      dto.address,
+    );
     return { score, summary };
   }
 }

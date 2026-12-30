@@ -96,3 +96,14 @@ export const summarizeLocation = (location: LocationContext): string =>
 export function capitalizeFirstLetter(val: string) {
   return String(val).charAt(0).toUpperCase() + String(val).slice(1);
 }
+
+export const clampScore = (value: number): number =>
+  Math.round(Math.max(1, Math.min(10, value)) * 10) / 10;
+
+export const gradeFor = (score: number): string => {
+  if (score >= 9) return 'A';
+  if (score >= 8) return 'B';
+  if (score >= 6.5) return 'C';
+  if (score >= 5) return 'D';
+  return 'F';
+};

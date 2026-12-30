@@ -33,11 +33,7 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
-      - key: RENTCAST_API_KEY
-        sync: false
       - key: WALKSCORE_API_KEY
-        sync: false
-      - key: YELP_API_KEY
         sync: false
       - key: NOMINATIM_USER_AGENT
         value: NeighborIQ/1.0

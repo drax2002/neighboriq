@@ -1,84 +1,71 @@
-import { Injectable } from '@nestjs/common';
-import { ClaudeService } from '../claude.service';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import z from 'zod';
-import {
-  LocationContext,
-  ScoreCard,
-  ScoreCardSchema,
-} from '../types/score.types';
+import { LocationContext, ScoreCard } from '../types/score.types';
+import { clampScore, gradeFor } from '../utils/score.helpers';
 
 const DisasterDeclarationSchema = z.object({
   disasterNumber: z.number(),
-  state: z.string(),
-  designatedArea: z.string(),
   incidentType: z.string().nullable(),
   declarationDate: z.string().nullable(),
-  incidentBeginDate: z.string().nullable(),
-  incidentEndDate: z.string().nullable(),
   declarationTitle: z.string().nullable(),
+  designatedArea: z.string().nullable(),
 });
 
 const DisasterDeclarationsResponseSchema = z.object({
   DisasterDeclarationsSummaries: z.array(DisasterDeclarationSchema),
 });
 
-type ParsedAddress = {
-  city: string;
-  stateCode: string;
-};
+type Declaration = z.infer<typeof DisasterDeclarationSchema>;
 
+const YEARS = 10;
+
+/**
+ * Scores disaster risk from FEMA's free OpenFEMA API, with no AI.
+ * Counts distinct federal disaster declarations for the state over the last
+ * 10 years. Quiet states see under 10, the most hazard-prone see 50+.
+ */
 @Injectable()
 export class DisasterScoreService {
-  constructor(private readonly claude: ClaudeService) {}
-
   async score(location: LocationContext): Promise<ScoreCard> {
-    const declarations = await this.fetchDisasterDeclarations(location);
-
-    const parsed = await this.claude.createJson('disaster', {
-      model: 'claude-haiku-4-5',
-      max_tokens: 256,
-      messages: [
-        {
-          role: 'user',
-          content: `Analyze natural disaster risk for: ${location.formattedAddress}
-
-          FEMA disaster declaration history for this area:
-          ${JSON.stringify(declarations).slice(0, 6000)}
-
-          Also apply your knowledge of recurring hazards (flood, winter storms, tornado, etc.) for this region.
-
-          Scoring guidance:
-          10 = Very low disaster risk
-          8-9 = Low risk
-          6-7 = Moderate but manageable
-          4-5 = Elevated risk
-          1-3 = High recurring disaster risk
-
-          Return ONLY raw JSON, no markdown, no extra text:
-          {
-            "score": number (0-10),
-            "grade": "A/B/C/D/F",
-            "summary": "8-10 word summary of disaster risk"
-          }`,
-        },
-      ],
-    });
-
-    const card = ScoreCardSchema.parse(parsed);
+    const declarations = await this.fetchDeclarations(location.stateCode);
+    const disasters = this.uniqueDisasters(declarations);
+    const score = this.rateFromCount(disasters.length);
+    const topHazards = this.topHazards(disasters);
 
     return {
-      ...card,
-      metadata: declarations,
+      score,
+      grade: gradeFor(score),
+      summary: this.buildSummary(score, topHazards),
+      metadata: {
+        source: 'OpenFEMA',
+        years: YEARS,
+        disasterCount: disasters.length,
+        topHazards,
+        recent: disasters.slice(0, 10),
+      },
     };
   }
 
-  private async fetchDisasterDeclarations(parsedAddress: ParsedAddress) {
+  rateFromCount(count: number): number {
+    return clampScore(10 - count / 6);
+  }
+
+  private async fetchDeclarations(stateCode: string): Promise<Declaration[]> {
+    if (!/^[A-Z]{2}$/.test(stateCode)) {
+      throw new ServiceUnavailableException(
+        'Disaster data is unavailable for this address',
+      );
+    }
+
+    const since = new Date();
+    since.setFullYear(since.getFullYear() - YEARS);
+
     const params = new URLSearchParams({
-      $filter: `state eq '${parsedAddress.stateCode}'`,
-      $orderby: 'incidentBeginDate desc',
-      $top: '25',
+      $filter: `state eq '${stateCode}' and declarationDate ge '${since.toISOString()}'`,
+      $orderby: 'declarationDate desc',
+      $top: '1000',
       $select:
-        'disasterNumber,state,designatedArea,incidentType,declarationDate,incidentBeginDate,incidentEndDate,declarationTitle',
+        'disasterNumber,incidentType,declarationDate,declarationTitle,designatedArea',
     });
 
     const response = await fetch(
@@ -86,17 +73,55 @@ export class DisasterScoreService {
     );
 
     if (!response.ok) {
-      return [];
+      throw new ServiceUnavailableException(
+        'Disaster data is temporarily unavailable',
+      );
     }
 
     const payload = DisasterDeclarationsResponseSchema.safeParse(
       await response.json(),
     );
-
     if (!payload.success) {
-      return [];
+      throw new ServiceUnavailableException(
+        'Disaster data is temporarily unavailable',
+      );
     }
 
     return payload.data.DisasterDeclarationsSummaries;
+  }
+
+  private uniqueDisasters(declarations: Declaration[]): Declaration[] {
+    const seen = new Map<number, Declaration>();
+    for (const declaration of declarations) {
+      if (!seen.has(declaration.disasterNumber)) {
+        seen.set(declaration.disasterNumber, declaration);
+      }
+    }
+    return [...seen.values()];
+  }
+
+  private topHazards(disasters: Declaration[]): string[] {
+    const counts = new Map<string, number>();
+    for (const { incidentType } of disasters) {
+      // Pandemic-era declarations cover every state and say nothing about local risk.
+      if (!incidentType || incidentType === 'Biological') continue;
+      counts.set(incidentType, (counts.get(incidentType) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([type]) => type.toLowerCase());
+  }
+
+  private buildSummary(score: number, hazards: string[]): string {
+    const level =
+      score >= 8
+        ? 'Low disaster risk'
+        : score >= 6
+          ? 'Moderate disaster risk'
+          : score >= 4
+            ? 'Elevated disaster risk'
+            : 'High recurring disaster risk';
+    return hazards.length ? `${level}, mainly ${hazards.join(' and ')}` : level;
   }
 }

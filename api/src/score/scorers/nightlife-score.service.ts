@@ -1,93 +1,110 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { ClaudeService } from '../claude.service';
-import {
-  LocationContext,
-  ScoreCard,
-  ScoreCardSchema,
-} from '../types/score.types';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import z from 'zod';
+import { LocationContext, ScoreCard } from '../types/score.types';
+import { clampScore, gradeFor } from '../utils/score.helpers';
 
-const YelpBusinessSchema = z.object({
-  name: z.string(),
-  rating: z.number(),
-  review_count: z.number(),
-  categories: z.array(z.object({ title: z.string() })),
-  price: z.string().optional(),
+const PlaceSchema = z.object({
+  displayName: z.object({ text: z.string() }).optional(),
+  rating: z.number().optional(),
+  userRatingCount: z.number().optional(),
+  types: z.array(z.string()).optional(),
+  priceLevel: z.string().optional(),
 });
 
-const YelpResponseSchema = z.object({
-  businesses: z.array(YelpBusinessSchema).default([]),
+const NearbySearchResponseSchema = z.object({
+  places: z.array(PlaceSchema).optional(),
 });
 
+type Place = z.infer<typeof PlaceSchema>;
+
+/**
+ * Scores nightlife from bars and clubs within a mile, using the same
+ * Google Places key as the amenities card. No AI and no paid Yelp plan.
+ */
 @Injectable()
 export class NightlifeScoreService {
-  constructor(private readonly claude: ClaudeService) {}
-
   async score(location: LocationContext): Promise<ScoreCard> {
-    const yelpRes = await fetch(
-      `https://api.yelp.com/v3/businesses/search?latitude=${location.latitude}&longitude=${location.longitude}&radius=1000&categories=bars,nightlife,clubs,cocktailbars,divebars,jazzandblues&limit=50&sort_by=rating`,
-      { headers: { Authorization: `Bearer ${process.env.YELP_API_KEY}` } },
+    const venues = await this.fetchVenues(location);
+    const score = this.rate(venues);
+
+    return {
+      score,
+      grade: gradeFor(score),
+      summary: this.buildSummary(score, venues.length),
+      metadata: {
+        source: 'Google Places',
+        venueCount: venues.length,
+        venues: venues.map((venue) => ({
+          name: venue.displayName?.text,
+          rating: venue.rating,
+          reviews: venue.userRatingCount,
+        })),
+      },
+    };
+  }
+
+  /** 20 venues (the API's page size) with many well-rated ones reaches 10. */
+  rate(venues: Place[]): number {
+    if (venues.length === 0) return 1;
+    const wellRated = venues.filter(
+      (venue) =>
+        (venue.rating ?? 0) >= 4.2 && (venue.userRatingCount ?? 0) >= 50,
+    ).length;
+    const hasClubs = venues.some((venue) =>
+      venue.types?.includes('night_club'),
     );
-    if (!yelpRes.ok) {
-      new Logger('NightlifeScore').error(`Yelp call failed: ${yelpRes.status}`);
+    return clampScore(
+      1 + venues.length * 0.3 + wellRated * 0.12 + (hasClubs ? 0.6 : 0),
+    );
+  }
+
+  private async fetchVenues(location: LocationContext): Promise<Place[]> {
+    const apiKey = process.env.GOOGLE_GEOCODING_API_KEY;
+    if (!apiKey) {
       throw new ServiceUnavailableException(
         'Nightlife data is temporarily unavailable',
       );
     }
-    const yelpData = YelpResponseSchema.parse(await yelpRes.json());
 
-    const businesses = yelpData.businesses.map((b) => ({
-      name: b.name,
-      rating: b.rating,
-      review_count: b.review_count,
-      categories: b.categories.map((c) => c.title),
-      price: b.price ?? 'N/A',
-    }));
-
-    const parsed = await this.claude.createJson('nightlife', {
-      model: 'claude-haiku-4-5',
-      max_tokens: 1024,
-      messages: [
-        {
-          role: 'user',
-          content: `Analyze the nightlife scene near ${location.formattedAddress} based on these Yelp businesses within 1 mile:
-          ${JSON.stringify(businesses)}
-
-          Consider:
-          - Total number of venues (more = better)
-          - Average Yelp rating across venues
-          - Variety of options (bars, clubs, jazz, dive bars, etc)
-          - Price diversity ($ to $$$$)
-          - If businesses array is empty, score should be very low (1-2)
-
-          Return ONLY raw JSON, no markdown, no backticks:
-          {
-            "score": 0-10,
-            "grade": "A/B/C/D/F",
-            "summary": "explanation of the nightlife scene (max 8-10 words, eg. Perfect neighbourhood for a party animal",
-            "metadata: "2-3 sentence explanation like: There are {number} restaurants around the area, perfect for outgoing person"
-          }
-
-          Output TS interface: (No markdown / No analysis text / No explanations.)
-            {
-              "score": number,
-              "grade": string,
-              "summary": string
-            }
-        `,
+    const response = await fetch(
+      'https://places.googleapis.com/v1/places:searchNearby',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask':
+            'places.displayName,places.rating,places.userRatingCount,places.types,places.priceLevel',
         },
-      ],
-    });
+        body: JSON.stringify({
+          includedTypes: ['bar', 'night_club'],
+          maxResultCount: 20,
+          locationRestriction: {
+            circle: {
+              center: {
+                latitude: location.latitude,
+                longitude: location.longitude,
+              },
+              radius: 1600,
+            },
+          },
+        }),
+      },
+    );
 
-    const card = ScoreCardSchema.parse(parsed);
+    if (!response.ok) {
+      throw new ServiceUnavailableException(
+        'Nightlife data is temporarily unavailable',
+      );
+    }
 
-    return {
-      ...card,
-      metadata: yelpData,
-    };
+    return NearbySearchResponseSchema.parse(await response.json()).places ?? [];
+  }
+
+  private buildSummary(score: number, count: number): string {
+    if (count === 0) return 'Quiet area with no bars nearby';
+    if (score >= 8) return `Lively nightlife, ${count}+ bars and clubs nearby`;
+    if (score >= 5) return `Decent nightlife, ${count} bars within a mile`;
+    return `Quiet evenings, only ${count} bars within a mile`;
   }
 }

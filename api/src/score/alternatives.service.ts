@@ -53,7 +53,7 @@ type NeighborhoodCandidate = { name: string; lat: number; lng: number };
 // 1° lat ≈ 111 km; 1° lng at 42°N ≈ 82.5 km
 // Offsets below place sample points at roughly 0.5 and 1.0 mile distances
 const LAT_MILE = 0.01449; // degrees per mile (latitude)
-const LNG_MILE = 0.01950; // degrees per mile (longitude at ~42°N)
+const LNG_MILE = 0.0195; // degrees per mile (longitude at ~42°N)
 
 const SAMPLE_OFFSETS: [number, number][] = [
   [0.5 * LAT_MILE, 0],
@@ -103,11 +103,14 @@ export class AlternativesService {
 
     // Affordability scale: higher = cheaper (inverted from the main cost scorer)
     const mainAffordability =
-      mainRent !== null ? this.rentToAffordabilityScore(mainRent) : 11 - mainCostScore;
+      mainRent !== null
+        ? this.rentToAffordabilityScore(mainRent)
+        : 11 - mainCostScore;
 
     const scored = await Promise.all(
-      candidates.slice(0, 3).map(
-        async (candidate): Promise<[Alternative, number] | null> => {
+      candidates
+        .slice(0, 3)
+        .map(async (candidate): Promise<[Alternative, number] | null> => {
           const distMiles = this.haversineDistanceMiles(
             mainLat,
             mainLng,
@@ -115,14 +118,24 @@ export class AlternativesService {
             candidate.lng,
           );
           if (distMiles > 2.0) {
-            console.log(`[AlternativesService] "${candidate.name}" skipped (${distMiles.toFixed(2)} mi > 2.0 mi)`);
+            console.log(
+              `[AlternativesService] "${candidate.name}" skipped (${distMiles.toFixed(2)} mi > 2.0 mi)`,
+            );
             return null;
           }
 
           const [crimeScore, altRent] = await Promise.all([
-            this.computeLightweightCrimeScore(candidate.lat, candidate.lng, apiKey),
+            this.computeLightweightCrimeScore(
+              candidate.lat,
+              candidate.lng,
+              apiKey,
+            ),
             rentCastKey
-              ? this.fetchRentEstimate(candidate.lat, candidate.lng, rentCastKey)
+              ? this.fetchRentEstimate(
+                  candidate.lat,
+                  candidate.lng,
+                  rentCastKey,
+                )
               : Promise.resolve(null),
           ]);
 
@@ -131,7 +144,9 @@ export class AlternativesService {
 
           const crimeDelta = crimeScore - mainCrimeScore;
           const costDelta =
-            altAffordability !== null ? altAffordability - mainAffordability : -Infinity;
+            altAffordability !== null
+              ? altAffordability - mainAffordability
+              : -Infinity;
 
           console.log(
             `[AlternativesService] "${candidate.name}" @ ${distMiles.toFixed(2)} mi —`,
@@ -139,9 +154,14 @@ export class AlternativesService {
             `affordability: ${altAffordability ?? 'n/a'} (Δ${costDelta === -Infinity ? 'n/a' : costDelta.toFixed(2)})`,
           );
 
-          if (crimeDelta < IMPROVEMENT_THRESHOLD && costDelta < IMPROVEMENT_THRESHOLD) return null;
+          if (
+            crimeDelta < IMPROVEMENT_THRESHOLD &&
+            costDelta < IMPROVEMENT_THRESHOLD
+          )
+            return null;
 
-          const reason: AlternativeReason = crimeDelta >= costDelta ? 'safer' : 'cheaper';
+          const reason: AlternativeReason =
+            crimeDelta >= costDelta ? 'safer' : 'cheaper';
           const distStr = `${distMiles.toFixed(1)} miles away`;
           let highlight: string;
 
@@ -154,7 +174,10 @@ export class AlternativesService {
             highlight = `${distStr} — more affordable rent estimates`;
           }
 
-          const delta = Math.max(crimeDelta, costDelta === -Infinity ? 0 : costDelta);
+          const delta = Math.max(
+            crimeDelta,
+            costDelta === -Infinity ? 0 : costDelta,
+          );
 
           return [
             {
@@ -163,13 +186,13 @@ export class AlternativesService {
               highlight,
               scores: {
                 crime: Math.round(crimeScore * 10) / 10,
-                cost: Math.round((altAffordability ?? mainAffordability) * 10) / 10,
+                cost:
+                  Math.round((altAffordability ?? mainAffordability) * 10) / 10,
               },
             },
             delta,
           ];
-        },
-      ),
+        }),
     );
 
     const results = scored
@@ -178,7 +201,9 @@ export class AlternativesService {
       .slice(0, 3)
       .map(([alt]) => alt);
 
-    console.log(`[AlternativesService] Returning ${results.length} alternative(s)`);
+    console.log(
+      `[AlternativesService] Returning ${results.length} alternative(s)`,
+    );
     return results;
   }
 
@@ -193,7 +218,9 @@ export class AlternativesService {
     const candidates = await this.fetchByReverseGeocode(lat, lng, apiKey);
     if (candidates.length > 0) return candidates;
 
-    console.log('[AlternativesService] Reverse geocode found no neighborhoods — trying Places nearbysearch');
+    console.log(
+      '[AlternativesService] Reverse geocode found no neighborhoods — trying Places nearbysearch',
+    );
     return this.fetchByPlacesNearbysearch(lat, lng, apiKey);
   }
 
@@ -218,7 +245,9 @@ export class AlternativesService {
       }
     }
 
-    console.log(`[AlternativesService] Reverse geocode found: ${candidates.map((c) => c.name).join(', ') || 'none'}`);
+    console.log(
+      `[AlternativesService] Reverse geocode found: ${candidates.map((c) => c.name).join(', ') || 'none'}`,
+    );
     return candidates;
   }
 
@@ -279,7 +308,9 @@ export class AlternativesService {
         if (!response.ok) continue;
 
         const raw = await response.json();
-        console.log(`[AlternativesService] Places nearbysearch type=${type}: status=${raw.status}, results=${raw.results?.length ?? 0}`);
+        console.log(
+          `[AlternativesService] Places nearbysearch type=${type}: status=${raw.status}, results=${raw.results?.length ?? 0}`,
+        );
 
         const data = NearbysearchResponseSchema.parse(raw);
         if (data.status !== 'OK' || !data.results.length) continue;
@@ -319,7 +350,10 @@ export class AlternativesService {
             maxResultCount: 20,
             rankPreference: 'DISTANCE',
             locationRestriction: {
-              circle: { center: { latitude: lat, longitude: lng }, radius: 1600 },
+              circle: {
+                center: { latitude: lat, longitude: lng },
+                radius: 1600,
+              },
             },
           }),
         },
@@ -376,7 +410,9 @@ export class AlternativesService {
     const dLng = this.toRad(lng2 - lng1);
     const a =
       Math.sin(dLat / 2) ** 2 +
-      Math.cos(this.toRad(lat1)) * Math.cos(this.toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      Math.cos(this.toRad(lat1)) *
+        Math.cos(this.toRad(lat2)) *
+        Math.sin(dLng / 2) ** 2;
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 

@@ -58,7 +58,8 @@ export class ScoreService {
     }
 
     const overallScore = Math.round(
-      scoreResults.reduce((sum, r) => sum + Number(r.score), 0) / scoreResults.length,
+      scoreResults.reduce((sum, r) => sum + Number(r.score), 0) /
+        scoreResults.length,
     );
 
     return {
@@ -173,44 +174,45 @@ export class ScoreService {
   }
 
   async getAutocomplete(q: string): Promise<string[]> {
-  const ua = process.env.NOMINATIM_USER_AGENT || 'NeighborIQ/1.0';
-  try {
-    const url = new URL('https://nominatim.openstreetmap.org/search');
-    url.searchParams.set('q', q);
-    url.searchParams.set('format', 'json');
-    url.searchParams.set('limit', '8');
-    url.searchParams.set('countrycodes', 'us');
-    url.searchParams.set('addressdetails', '1');
+    const ua = process.env.NOMINATIM_USER_AGENT || 'NeighborIQ/1.0';
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/search');
+      url.searchParams.set('q', q);
+      url.searchParams.set('format', 'json');
+      url.searchParams.set('limit', '8');
+      url.searchParams.set('countrycodes', 'us');
+      url.searchParams.set('addressdetails', '1');
 
-    const r = await fetch(url.toString(), {
-      headers: { 'User-Agent': ua },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!r.ok) return [];
+      const r = await fetch(url.toString(), {
+        headers: { 'User-Agent': ua },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!r.ok) return [];
 
-    const data = (await r.json()) as any[];
-    const seen = new Set<string>();
-    const lines: string[] = [];
+      const data = (await r.json()) as any[];
+      const seen = new Set<string>();
+      const lines: string[] = [];
 
-    for (const item of data) {
-      const a = item.address || {};
-      const hn = a.house_number || '';
-      const st = a.road || '';
-      const line1 = [hn, st].filter(Boolean).join(' ').trim();
-      const city = a.city || a.town || a.village || a.suburb || '';
-      const state = a.state || '';
-      const pc = a.postcode || '';
-      const right = [city, state, pc].filter(Boolean).join(', ');
-      const full = line1 && right ? `${line1}, ${right}` : right || item.display_name;
-      if (!full || seen.has(full)) continue;
-      seen.add(full);
-      lines.push(full);
+      for (const item of data) {
+        const a = item.address || {};
+        const hn = a.house_number || '';
+        const st = a.road || '';
+        const line1 = [hn, st].filter(Boolean).join(' ').trim();
+        const city = a.city || a.town || a.village || a.suburb || '';
+        const state = a.state || '';
+        const pc = a.postcode || '';
+        const right = [city, state, pc].filter(Boolean).join(', ');
+        const full =
+          line1 && right ? `${line1}, ${right}` : right || item.display_name;
+        if (!full || seen.has(full)) continue;
+        seen.add(full);
+        lines.push(full);
+      }
+      return lines;
+    } catch {
+      return [];
     }
-    return lines;
-  } catch {
-    return [];
   }
-}
 
   async getHoaInfo(address: string): Promise<{
     ok: boolean;
@@ -245,7 +247,14 @@ export class ScoreService {
 
     const apiKey = process.env.RENTCAST_API_KEY;
     if (!apiKey) {
-      return { ok: true, hasHoa: null, hoaFee: null, hoaFeeFrequency: null, propertyType: null, source: 'unavailable' };
+      return {
+        ok: true,
+        hasHoa: null,
+        hoaFee: null,
+        hoaFeeFrequency: null,
+        propertyType: null,
+        source: 'unavailable',
+      };
     }
 
     const url = new URL('https://api.rentcast.io/v1/properties');
@@ -260,12 +269,26 @@ export class ScoreService {
       });
     } catch (error) {
       console.log('Error fetching from Rentcast API', error);
-      return { ok: true, hasHoa: null, hoaFee: null, hoaFeeFrequency: null, propertyType: null, source: 'error' };
+      return {
+        ok: true,
+        hasHoa: null,
+        hoaFee: null,
+        hoaFeeFrequency: null,
+        propertyType: null,
+        source: 'error',
+      };
     }
 
     if (!res.ok) {
       console.log('Non-OK response from Rentcast API', await res.json());
-      return { ok: true, hasHoa: null, hoaFee: null, hoaFeeFrequency: null, propertyType: null, source: 'error' };
+      return {
+        ok: true,
+        hasHoa: null,
+        hoaFee: null,
+        hoaFeeFrequency: null,
+        propertyType: null,
+        source: 'error',
+      };
     }
 
     const data = await res.json();
@@ -273,7 +296,14 @@ export class ScoreService {
 
     let result: HoaResult;
     if (!listing) {
-      result = { ok: true, hasHoa: false, hoaFee: null, hoaFeeFrequency: null, propertyType: null, source: 'rentcast' };
+      result = {
+        ok: true,
+        hasHoa: false,
+        hoaFee: null,
+        hoaFeeFrequency: null,
+        propertyType: null,
+        source: 'rentcast',
+      };
     } else {
       const hoa = listing.hoa ?? null;
       const hasHoa = Boolean(hoa && hoa.fee > 0);
@@ -305,7 +335,9 @@ export class ScoreService {
 
   async geocodePlace(
     query: string,
-  ): Promise<{ found: true; lat: number; lon: number; name: string } | { found: false }> {
+  ): Promise<
+    { found: true; lat: number; lon: number; name: string } | { found: false }
+  > {
     try {
       const location = await this.geocodingService.geocodeAddress(query);
       return {
@@ -348,7 +380,7 @@ export class ScoreService {
     );
     if (!res.ok) return { restaurants: [] };
 
-    const data = await res.json() as {
+    const data = (await res.json()) as {
       status: string;
       results?: {
         name: string;
@@ -360,7 +392,8 @@ export class ScoreService {
       }[];
     };
 
-    if (data.status !== 'OK' || !data.results?.length) return { restaurants: [] };
+    if (data.status !== 'OK' || !data.results?.length)
+      return { restaurants: [] };
 
     const restaurants = data.results.slice(0, 8).map((r) => {
       const rawType = r.types?.[0] ?? 'restaurant';
@@ -408,7 +441,9 @@ export class ScoreService {
       case 'nightlife':
         return this.nightlifeScoreService.score(location);
       default:
-        throw new Error(`Category ${category} cannot be scored via scoreCategory`);
+        throw new Error(
+          `Category ${category} cannot be scored via scoreCategory`,
+        );
     }
   }
 

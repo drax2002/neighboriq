@@ -31,7 +31,7 @@ export class CommunityScoreService {
     const parsed = await this.claude.createJson('community', {
       model: 'claude-haiku-4-5',
       max_tokens: 1200,
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }],
       messages: [
         {
           role: 'user',

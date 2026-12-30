@@ -171,25 +171,46 @@ export class GeocodingService {
     });
     const streetViewUrl = `https://maps.googleapis.com/maps/api/streetview?${streetViewParams.toString()}`;
 
-    const svMetaParams = new URLSearchParams({ location: `${lat},${lng}`, key: apiKey });
-    const placeDetailsParams = new URLSearchParams({ place_id: placeId, fields: 'photos', key: apiKey });
+    const svMetaParams = new URLSearchParams({
+      location: `${lat},${lng}`,
+      key: apiKey,
+    });
+    const placeDetailsParams = new URLSearchParams({
+      place_id: placeId,
+      fields: 'photos',
+      key: apiKey,
+    });
 
     const [svMetaResponse, placeDetailsResponse] = await Promise.all([
-      fetch(`https://maps.googleapis.com/maps/api/streetview/metadata?${svMetaParams.toString()}`),
-      fetch(`https://maps.googleapis.com/maps/api/place/details/json?${placeDetailsParams.toString()}`),
+      fetch(
+        `https://maps.googleapis.com/maps/api/streetview/metadata?${svMetaParams.toString()}`,
+      ),
+      fetch(
+        `https://maps.googleapis.com/maps/api/place/details/json?${placeDetailsParams.toString()}`,
+      ),
     ]);
 
     const pictures: LocationPicture[] = [];
 
     const svMeta = StreetViewMetadataSchema.parse(await svMetaResponse.json());
     if (svMeta.status === 'OK') {
-      pictures.push({ url: streetViewUrl, source: 'street-view', attribution: '© Google Street View' });
+      pictures.push({
+        url: streetViewUrl,
+        source: 'street-view',
+        attribution: '© Google Street View',
+      });
     }
 
     if (placeDetailsResponse.ok) {
-      const placeDetails = PlaceDetailsResponseSchema.parse(await placeDetailsResponse.json());
+      const placeDetails = PlaceDetailsResponseSchema.parse(
+        await placeDetailsResponse.json(),
+      );
       for (const photo of (placeDetails.result?.photos ?? []).slice(0, 3)) {
-        const photoParams = new URLSearchParams({ maxwidth: '800', photo_reference: photo.photo_reference, key: apiKey });
+        const photoParams = new URLSearchParams({
+          maxwidth: '800',
+          photo_reference: photo.photo_reference,
+          key: apiKey,
+        });
         pictures.push({
           url: `https://maps.googleapis.com/maps/api/place/photo?${photoParams.toString()}`,
           source: 'places',

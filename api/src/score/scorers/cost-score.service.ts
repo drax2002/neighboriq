@@ -3,110 +3,100 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ClaudeService } from '../claude.service';
 import z from 'zod';
-import {
-  LocationContext,
-  ScoreCard,
-  ScoreCardSchema,
-} from '../types/score.types';
+import { LocationContext, ScoreCard } from '../types/score.types';
+import { clampScore, gradeFor } from '../utils/score.helpers';
 
-const SubjectPropertySchema = z.object({
-  id: z.string(),
-  formattedAddress: z.string(),
-  addressLine1: z.string(),
-  addressLine2: z.string().nullable(),
-  city: z.string(),
-  state: z.string(),
-  stateFips: z.string(),
-  zipCode: z.string(),
-  county: z.string(),
-  countyFips: z.string(),
-  latitude: z.number(),
-  longitude: z.number(),
-  bedrooms: z.number(),
-  bathrooms: z.number(),
-  squareFootage: z.number(),
-  lotSize: z.number().nullable(),
-  yearBuilt: z.number().nullable(),
-  lastSaleDate: z.string().nullable(),
-  lastSalePrice: z.number().nullable(),
-  price: z.number().optional(),
-});
+// [[header...], [medianRent, zip]]
+const CensusResponseSchema = z.array(z.array(z.string().nullable())).min(2);
 
-const RentCastRentEstimateResponseSchema = z.object({
-  rent: z.number(),
-  rentRangeLow: z.number(),
-  rentRangeHigh: z.number(),
-  subjectProperty: SubjectPropertySchema.partial().nullable(),
-  comparables: z.array(SubjectPropertySchema.partial()),
-});
+const ACS_YEAR = '2023';
 
+/**
+ * Scores cost of living from the US Census Bureau's median gross rent
+ * (American Community Survey, 5-year estimates) for the address's ZIP code.
+ * The Census API is free and works without an account or key.
+ */
 @Injectable()
 export class CostScoreService {
-  constructor(private readonly claude: ClaudeService) {}
+  private readonly logger = new Logger('CostScore');
 
   async score(location: LocationContext): Promise<ScoreCard> {
-    const url = `https://api.rentcast.io/v1/avm/rent/long-term?address=${encodeURIComponent(
-      location.formattedAddress,
-    )}&compCount=5`;
+    const zip = this.extractZip(location.formattedAddress);
+    if (!zip) {
+      throw new ServiceUnavailableException(
+        'Rent data is unavailable for this address',
+      );
+    }
 
-    const rentResponse = await fetch(url, {
-      method: 'GET',
-      headers: {
-        accept: 'application/json',
-        'X-Api-Key': process.env.RENTCAST_API_KEY!,
+    const rent = await this.fetchMedianRent(zip);
+    const score = this.rate(rent);
+
+    return {
+      score,
+      grade: gradeFor(score),
+      summary: this.buildSummary(score, rent),
+      metadata: {
+        source: `US Census ACS ${ACS_YEAR} 5-year, median gross rent`,
+        zip,
+        medianRent: rent,
       },
-    });
+    };
+  }
 
-    if (!rentResponse.ok) {
-      new Logger('CostScore').error(
-        `Rentcast call failed: ${rentResponse.status}`,
+  /**
+   * Monthly rent to a 1-10 affordability score. About $800 scores 10,
+   * the US median (about $1,400) scores 7.6, and $3,000 or more scores 1.
+   */
+  rate(rent: number): number {
+    return clampScore(10 - Math.max(0, rent - 800) / 250);
+  }
+
+  extractZip(address: string): string | undefined {
+    return address.match(/\b[A-Z]{2} (\d{5})(?:-\d{4})?\b/)?.[1];
+  }
+
+  private async fetchMedianRent(zip: string): Promise<number> {
+    const params = new URLSearchParams({
+      get: 'B25064_001E',
+      for: `zip code tabulation area:${zip}`,
+    });
+    const key = process.env.CENSUS_API_KEY;
+    if (key) params.set('key', key);
+
+    const response = await fetch(
+      `https://api.census.gov/data/${ACS_YEAR}/acs/acs5?${params.toString()}`,
+    );
+
+    if (!response.ok) {
+      this.logger.error(
+        JSON.stringify({ event: 'census_failed', status: response.status }),
       );
       throw new ServiceUnavailableException(
         'Rent data is temporarily unavailable',
       );
     }
 
-    const rentData = RentCastRentEstimateResponseSchema.parse(
-      await rentResponse.json(),
+    const parsed = CensusResponseSchema.safeParse(
+      await response.json().catch(() => null),
     );
+    const rent = parsed.success ? Number(parsed.data[1][0]) : NaN;
 
-    const parsed = await this.claude.createJson('cost', {
-      model: 'claude-haiku-4-5',
-      max_tokens: 256,
-      messages: [
-        {
-          role: 'user',
-          content: `Analyze rental affordability for: ${location.formattedAddress}
+    // The Census uses large negative numbers for "no estimate".
+    if (!Number.isFinite(rent) || rent <= 0) {
+      throw new ServiceUnavailableException(
+        'Rent data is unavailable for this address',
+      );
+    }
 
-          RentCast valuation data:
-          ${JSON.stringify(rentData).slice(0, 6000)}
+    return rent;
+  }
 
-          Evaluate the estimated rent vs Worcester MA market and US averages using your knowledge of typical rents in the area.
-
-          Scoring guidelines:
-          10 = Exceptionally affordable (well below market)
-          8–9 = Below average cost, good value
-          6–7 = Average market-level rent
-          4–5 = Slightly above average
-          1–3 = Expensive relative to market
-
-          Return ONLY raw JSON, no markdown, no extra text:
-          {
-            "score": number (0-10),
-            "grade": "A/B/C/D/F",
-            "summary": "7-8 word summary, e.g. Affordable, perfect for a single family"
-          }`,
-        },
-      ],
-    });
-
-    const card = ScoreCardSchema.parse(parsed);
-
-    return {
-      ...card,
-      metadata: rentData,
-    };
+  private buildSummary(score: number, rent: number): string {
+    const dollars = `$${Math.round(rent).toLocaleString('en-US')}/mo`;
+    if (score >= 8) return `Affordable, median rent here is ${dollars}`;
+    if (score >= 6) return `Average cost, median rent here is ${dollars}`;
+    if (score >= 4) return `Above average cost, median rent ${dollars}`;
+    return `Expensive area, median rent here is ${dollars}`;
   }
 }

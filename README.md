@@ -2,7 +2,7 @@
 
 Neighborhood scores for any US address: crime, amenities, transit, cost, community, disaster risk and nightlife, in one report. Built for people moving somewhere new, especially international students.
 
-**Stack:** React 19 + Vite · NestJS 11 · PostgreSQL 16 (TypeORM) · Claude API · Google Maps Platform, Rentcast, Walk Score, Yelp, FEMA OpenFEMA
+**Stack:** React 19 + Vite · NestJS 11 · PostgreSQL 16 (TypeORM) · Claude API · Google Maps Platform, US Census ACS, Walk Score, FEMA OpenFEMA
 
 ## Architecture
 
@@ -13,19 +13,18 @@ flowchart LR
     A --> G[Google Geocoding<br/>+ Places]
     A --> DB[(PostgreSQL<br/>score cache)]
     A --> S[Scorers]
-    S --> R[Rentcast]
+    S --> R[US Census<br/>median rent]
     S --> WS[Walk Score]
-    S --> Y[Yelp]
     S --> F[FEMA]
     S --> CS[ClaudeService]
     CS --> C[Claude API]
-    CS -. "structured failure logs" .-> L[Log alerts]
+    CS -. "failures, low credit" .-> L[Email alert<br/>via Resend]
 ```
 
 1. The API geocodes the address with Google. The Google `placeId` identifies the address from then on.
 2. Each of the 7 score cards is a separate request (`POST /score/crime`, `/score/amenities`, ...), so one slow or failing source never blocks the others.
 3. Before scoring, the API checks the **cache**: one row per `(placeId, category)` in `score_results`, reused for 30 days. A cached address costs nothing to show again.
-4. Five cards use Claude to turn raw data into a score and summary. All of them go through **`ClaudeService`** (`api/src/score/claude.service.ts`), the only code that calls the Claude API.
+4. **Rules where data exists, AI where it doesn't.** Amenities and nightlife (Google Places), transit (Walk Score), cost (Census median rent by ZIP) and disaster risk (FEMA declarations) are scored with plain, tested rules. Only crime and community use Claude, through **`ClaudeService`** (`api/src/score/claude.service.ts`), the single place that calls the Claude API. It logs every failure and emails an alert, throttled to once per problem every 6 hours.
 5. `POST /score` returns the overall score and says how many categories it is based on.
 
 ## Run it locally
