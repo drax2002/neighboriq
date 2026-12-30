@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   LocationContext,
@@ -28,14 +28,16 @@ const MetadataInnerSchema = z.object({
 @Injectable()
 export class CommunityScoreService {
   async score(location: LocationContext): Promise<ScoreCard> {
-    const response = await claude.messages.create({
-      model: 'claude-haiku-4-5',
-      max_tokens: 1200,
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
-      messages: [
-        {
-          role: 'user',
-          content: `
+    let response;
+    try {
+      response = await claude.messages.create({
+        model: 'claude-haiku-4-5',
+        max_tokens: 1200,
+        tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+        messages: [
+          {
+            role: 'user',
+            content: `
           You are analyzing community sentiment, neighborhood vibe, and local social feel for this address:
 
           ${location.formattedAddress}
@@ -82,9 +84,13 @@ export class CommunityScoreService {
           - verdict must be exactly one of: "Leaning positive", "Leaning neutral", "Leaning negative"
           - metadata is a nested JSON object, NOT a string
           `,
-        },
-      ],
-    });
+          },
+        ],
+      });
+    } catch (err) {
+      new Logger('CommunityScore').error(`Claude call failed: ${err.message}`);
+      throw new ServiceUnavailableException('Community insight is temporarily unavailable');
+    }
 
     const textBlock = response.content
       .filter((block) => block.type === 'text')

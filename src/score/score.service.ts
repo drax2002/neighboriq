@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Raw, Repository } from 'typeorm';
 import { ScoreAddressDto } from './dto/score-address.dto';
 import { ScoreResult } from './entities/score-result.entity';
 import { AlternativesService } from './alternatives.service';
@@ -18,6 +18,21 @@ import {
   ScoreCategory,
 } from './types/score.types';
 
+/** The categories that count towards the overall score ('hoa' is stored in the same table but has no score). */
+const SCORED_CATEGORIES: ScoreCategory[] = [
+  'crime',
+  'amenities',
+  'transit',
+  'cost',
+  'community',
+  'disaster',
+  'nightlife',
+];
+
+/** Cached results older than this are fetched again. Uses the database clock. */
+const isFresh = () =>
+  Raw((updatedAt) => `${updatedAt} > now() - interval '30 days'`);
+
 @Injectable()
 export class ScoreService {
   constructor(
@@ -34,60 +49,35 @@ export class ScoreService {
     private readonly nightlifeScoreService: NightlifeScoreService,
   ) {}
 
-  async scoreAddress(dto: ScoreAddressDto, ipAddress: string) {
+  async scoreAddress(dto: ScoreAddressDto) {
     const location = await this.geocodingService.geocodeAddress(dto.address);
-
-    const scoreResultsResponse = await this.scoreResultsRepository.find({
-      where: {
-        ipAddress,
-        placeId: location.placeId,
-      },
-    });
-
-    const scoreResults = scoreResultsResponse.map((res) => {
-      return {
-        category: res.category,
-        score: res.score,
-        summary: res.scoreSummary,
-      };
-    });
+    const scoreResults = await this.findFreshScores(location.placeId);
 
     if (!scoreResults.length) {
-      throw new BadRequestException('Error');
+      throw new BadRequestException('No scores are saved for this address');
     }
 
     const overallScore = Math.round(
       scoreResults.reduce((sum, r) => sum + Number(r.score), 0) / scoreResults.length,
     );
 
-    const summary1 = new Map<string, string>();
-
-    for (const r of scoreResults) {
-      if(!summary1.has(r.category)) {
-        summary1.set(r.category, r.summary);
-      }
-    }
-
-
     return {
       score: overallScore,
-      summary: Array.from(summary1.values()),
+      categoriesScored: scoreResults.length,
+      summary: scoreResults.map((r) => r.scoreSummary),
       address: location,
     };
   }
 
-  async getAlternatives(address: string, ipAddress: string) {
+  async getAlternatives(address: string) {
     const location = await this.geocodingService.geocodeAddress(address);
+    const scoreResults = await this.findFreshScores(location.placeId);
 
-    const scoreResultsResponse = await this.scoreResultsRepository.find({
-      where: { ipAddress, placeId: location.placeId },
-    });
-
-    const crimeScore = parseFloat(
-      String(scoreResultsResponse.find((r) => r.category === 'crime')?.score ?? '5'),
+    const crimeScore = Number(
+      scoreResults.find((r) => r.category === 'crime')?.score ?? 5,
     );
-    const costScore = parseFloat(
-      String(scoreResultsResponse.find((r) => r.category === 'cost')?.score ?? '5'),
+    const costScore = Number(
+      scoreResults.find((r) => r.category === 'cost')?.score ?? 5,
     );
 
     return this.alternativesService.findAlternatives(
@@ -99,38 +89,43 @@ export class ScoreService {
     );
   }
 
-  async checkCategoryCache(
-    category: ScoreCategory,
-    location: LocationContext,
-    ipAddress: string,
-  ) {
-    const res = await this.scoreResultsRepository.findOne({
-      where: {
-        category,
-        ipAddress,
-        placeId: location.placeId,
-      },
-    });
+  /** Returns the cached score if there is a fresh one, otherwise calculates and saves it. */
+  async getCategoryScore(category: ScoreCategory, address: string) {
+    const location = await this.geocodingService.geocodeAddress(address);
 
-    if (res) {
+    const cached = await this.findCached(category, location.placeId);
+    if (cached) {
       return {
-        score: res.score,
-        summary: res.scoreSummary,
-        metadata: res.scoreMetadata,
+        score: Number(cached.score),
+        summary: cached.scoreSummary,
+        metadata: cached.scoreMetadata,
       };
     }
 
-    return null;
+    const { card } = await this.scoreCategory(category, location);
+    return {
+      score: card.score,
+      summary: card.summary,
+      metadata: this.parseMetadata(card.metadata),
+    };
   }
 
   async scoreCategory(
     category: ScoreCategory,
     location: LocationContext,
-    ipAddress: string,
   ): Promise<CategoryScoreResponse> {
     const card = await this.scoreSingleCategory(category, location);
 
-    await this.persistScoreResult(ipAddress, location, category, card);
+    // Without a place ID we can't tell addresses apart, so don't cache
+    if (location.placeId) {
+      await this.saveResult({
+        placeId: location.placeId,
+        category,
+        score: card.score,
+        scoreSummary: card.summary,
+        scoreMetadata: this.parseMetadata(card.metadata),
+      });
+    }
 
     return {
       address: location.inputAddress,
@@ -140,6 +135,42 @@ export class ScoreService {
     };
   }
 
+  private async findFreshScores(placeId?: string): Promise<ScoreResult[]> {
+    // TypeORM ignores undefined filters, which would match every address
+    if (!placeId) return [];
+    return this.scoreResultsRepository.find({
+      where: { placeId, category: In(SCORED_CATEGORIES), updatedAt: isFresh() },
+      order: { category: 'ASC' },
+    });
+  }
+
+  private async findCached(
+    category: ScoreCategory,
+    placeId?: string | null,
+  ): Promise<ScoreResult | null> {
+    if (!placeId) return null;
+    return this.scoreResultsRepository.findOne({
+      where: { category, placeId, updatedAt: isFresh() },
+    });
+  }
+
+  /** Inserts the result, or updates the existing row for this address and category. */
+  private async saveResult(
+    result: Pick<
+      ScoreResult,
+      'placeId' | 'category' | 'score' | 'scoreSummary' | 'scoreMetadata'
+    >,
+  ) {
+    await this.scoreResultsRepository.upsert(
+      {
+        ...result,
+        scoreMetadata: result.scoreMetadata as object,
+        ipAddress: 'global',
+        updatedAt: () => 'now()',
+      },
+      ['placeId', 'category'],
+    );
+  }
 
   async getAutocomplete(q: string): Promise<string[]> {
   const ua = process.env.NOMINATIM_USER_AGENT || 'NeighborIQ/1.0';
@@ -207,13 +238,9 @@ export class ScoreService {
       // proceed without cache if geocoding fails
     }
 
-    if (placeId) {
-      const cached = await this.scoreResultsRepository.findOne({
-        where: { category: 'hoa', placeId },
-      });
-      if (cached?.scoreMetadata) {
-        return cached.scoreMetadata as HoaResult;
-      }
+    const cached = await this.findCached('hoa', placeId);
+    if (cached?.scoreMetadata) {
+      return cached.scoreMetadata as HoaResult;
     }
 
     const apiKey = process.env.RENTCAST_API_KEY;
@@ -264,15 +291,13 @@ export class ScoreService {
       const summary = result.hasHoa
         ? `HOA: $${result.hoaFee}/${result.hoaFeeFrequency}`
         : 'No HOA fee';
-      const record = this.scoreResultsRepository.create({
-        ipAddress: 'global',
+      await this.saveResult({
         placeId,
         category: 'hoa',
         score: 0,
         scoreSummary: summary,
         scoreMetadata: result,
-      });
-      await this.scoreResultsRepository.save(record).catch(() => undefined);
+      }).catch(() => undefined);
     }
 
     return result;
@@ -385,31 +410,6 @@ export class ScoreService {
       default:
         throw new Error(`Category ${category} cannot be scored via scoreCategory`);
     }
-  }
-
-  private async persistScoreResult(
-    ipAddress: string,
-    location: LocationContext,
-    category: ScoreCategory,
-    card: {
-      score: number;
-      grade: string;
-      summary: string;
-      metadata?: string;
-    },
-  ) {
-    const metadata = this.parseMetadata(card.metadata);
-
-    const record = this.scoreResultsRepository.create({
-      ipAddress,
-      placeId: location.placeId ?? 'unknown-place-id',
-      category,
-      scoreMetadata: metadata,
-      score: card.score,
-      scoreSummary: card.summary,
-    });
-
-    await this.scoreResultsRepository.save(record);
   }
 
   private parseMetadata(metadata?: unknown): unknown {

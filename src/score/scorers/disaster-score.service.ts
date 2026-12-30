@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import z from 'zod';
 import {
@@ -34,13 +34,15 @@ export class DisasterScoreService {
   async score(location: LocationContext): Promise<ScoreCard> {
     const declarations = await this.fetchDisasterDeclarations(location);
 
-    const response = await claude.messages.create({
-      model: 'claude-haiku-4-5',
-      max_tokens: 256,
-      messages: [
-        {
-          role: 'user',
-          content: `Analyze natural disaster risk for: ${location.formattedAddress}
+    let response;
+    try {
+      response = await claude.messages.create({
+        model: 'claude-haiku-4-5',
+        max_tokens: 256,
+        messages: [
+          {
+            role: 'user',
+            content: `Analyze natural disaster risk for: ${location.formattedAddress}
 
           FEMA disaster declaration history for this area:
           ${JSON.stringify(declarations).slice(0, 6000)}
@@ -60,9 +62,13 @@ export class DisasterScoreService {
             "grade": "A/B/C/D/F",
             "summary": "8-10 word summary of disaster risk"
           }`,
-        },
-      ],
-    });
+          },
+        ],
+      });
+    } catch (err) {
+      new Logger('DisasterScore').error(`Claude call failed: ${err.message}`);
+      throw new ServiceUnavailableException('Disaster insight is temporarily unavailable');
+    }
 
     const textBlock = response.content
       .filter((block) => block.type === 'text')

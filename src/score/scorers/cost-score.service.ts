@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import z from 'zod';
 import {
   LocationContext,
@@ -55,17 +55,24 @@ export class CostScoreService {
       },
     });
 
+    if (!rentResponse.ok) {
+      new Logger('CostScore').error(`Rentcast call failed: ${rentResponse.status}`);
+      throw new ServiceUnavailableException('Rent data is temporarily unavailable');
+    }
+
     const rentData = RentCastRentEstimateResponseSchema.parse(
       await rentResponse.json(),
     );
 
-    const response = await claude.messages.create({
-      model: 'claude-haiku-4-5',
-      max_tokens: 256,
-      messages: [
-        {
-          role: 'user',
-          content: `Analyze rental affordability for: ${location.formattedAddress}
+    let response;
+    try {
+      response = await claude.messages.create({
+        model: 'claude-haiku-4-5',
+        max_tokens: 256,
+        messages: [
+          {
+            role: 'user',
+            content: `Analyze rental affordability for: ${location.formattedAddress}
 
           RentCast valuation data:
           ${JSON.stringify(rentData).slice(0, 6000)}
@@ -85,9 +92,13 @@ export class CostScoreService {
             "grade": "A/B/C/D/F",
             "summary": "7-8 word summary, e.g. Affordable, perfect for a single family"
           }`,
-        },
-      ],
-    });
+          },
+        ],
+      });
+    } catch (err) {
+      new Logger('CostScore').error(`Claude call failed: ${err.message}`);
+      throw new ServiceUnavailableException('Cost insight is temporarily unavailable');
+    }
 
     const textBlock = response.content
       .filter((block) => block.type === 'text')

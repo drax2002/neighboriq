@@ -3,15 +3,18 @@ import {
   CreateDateColumn,
   Entity,
   PrimaryGeneratedColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import { ScoreCategory } from '../types/score.types';
 
 @Entity({ name: 'score_results' })
+@Unique('UQ_score_results_place_category', ['placeId', 'category'])
 export class ScoreResult {
   @PrimaryGeneratedColumn()
   id: number;
 
+  /** No longer used: scores are shared by everyone, so this is always 'global'. */
   @Column()
   ipAddress: string;
 

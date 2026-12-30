@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   LocationContext,
@@ -11,13 +11,15 @@ const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 @Injectable()
 export class CrimeScoreService {
   async score(location: LocationContext): Promise<ScoreCard> {
-    const response = await claude.messages.create({
-      model: 'claude-haiku-4-5',
-      max_tokens: 256,
-      messages: [
-        {
-          role: 'user',
-          content: `Score the crime safety of this address: ${location.formattedAddress}.
+    let response;
+    try {
+      response = await claude.messages.create({
+        model: 'claude-haiku-4-5',
+        max_tokens: 256,
+        messages: [
+          {
+            role: 'user',
+            content: `Score the crime safety of this address: ${location.formattedAddress}.
 
           Use your knowledge of crime patterns by neighborhood in Worcester, MA.
           Consider the specific street and surrounding area (e.g. Vernon St differs from Chandler St).
@@ -34,9 +36,13 @@ export class CrimeScoreService {
             "grade": "A/B/C/D/F",
             "summary": "7-8 word summary, e.g. Very high safety, low incidents reported"
           }`,
-        },
-      ],
-    });
+          },
+        ],
+      });
+    } catch (err) {
+      new Logger('CrimeScore').error(`Claude call failed: ${err.message}`);
+      throw new ServiceUnavailableException('Crime insight is temporarily unavailable');
+    }
 
     const textBlock = response.content.filter((b) => b.type === 'text').at(-1);
     if (!textBlock) throw new Error('No text block in crime score response');

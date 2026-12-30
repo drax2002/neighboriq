@@ -37,7 +37,7 @@ describe('ScoreService', () => {
   it('returns a full score response for an address', async () => {
     const result = await service.scoreAddress({
       address: '7 Richard St, Worcester, MA 01602',
-    }, '127.0.0.1');
+    });
 
     expect(result.address.formattedAddress).toBeTruthy();
     expect(result.score).toBeGreaterThanOrEqual(0);
@@ -56,7 +56,7 @@ describe('ScoreService', () => {
       city: 'Worcester',
       stateCode: 'MA',
       pictures: [],
-    }, '127.0.0.1');
+    });
 
     expect(result.category).toBe('disaster');
     expect(result.card.score).toBeGreaterThanOrEqual(0);

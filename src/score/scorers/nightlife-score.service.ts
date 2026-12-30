@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import {
   LocationContext,
   ScoreCard,
@@ -38,13 +38,15 @@ export class NightlifeScoreService {
       price: b.price ?? 'N/A',
     }));
 
-    const response = await claude.messages.create({
-      model: 'claude-haiku-4-5',
-      max_tokens: 1024,
-      messages: [
-        {
-          role: 'user',
-          content: `Analyze the nightlife scene near ${location.formattedAddress} based on these Yelp businesses within 1 mile:
+    let response;
+    try {
+      response = await claude.messages.create({
+        model: 'claude-haiku-4-5',
+        max_tokens: 1024,
+        messages: [
+          {
+            role: 'user',
+            content: `Analyze the nightlife scene near ${location.formattedAddress} based on these Yelp businesses within 1 mile:
           ${JSON.stringify(businesses)}
 
           Consider:
@@ -69,9 +71,13 @@ export class NightlifeScoreService {
               "summary": string
             }
         `,
-        },
-      ],
-    });
+          },
+        ],
+      });
+    } catch (err) {
+      new Logger('NightlifeScore').error(`Claude call failed: ${err.message}`);
+      throw new ServiceUnavailableException('Nightlife insight is temporarily unavailable');
+    }
 
     const textBlock = response.content
       .filter((block) => block.type === 'text')
