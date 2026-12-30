@@ -26,4 +26,5 @@ COPY --from=builder /app/dist ./dist
 
 EXPOSE 3000
 
-CMD ["node", "dist/main.js"]
+# Apply pending database migrations, then start the API
+CMD ["sh", "-c", "npm run migration:run:prod && node dist/main.js"]
