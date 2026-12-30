@@ -1,157 +1,111 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import z from 'zod';
-import {
-  LocationContext,
-  ScoreCard,
-  ScoreCardSchema,
-} from '../types/score.types';
+import { LocationContext, ScoreCard } from '../types/score.types';
+import { clampScore, gradeFor } from '../utils/score.helpers';
 
-const WalkScoreTransitSchema = z.object({
-  score: z.number(),
-  description: z.string(),
-  summary: z.string().optional(),
+const PlaceSchema = z.object({
+  displayName: z.object({ text: z.string() }).optional(),
+  types: z.array(z.string()).optional(),
 });
 
-const WalkScoreBikeSchema = z.object({
-  score: z.number(),
-  description: z.string(),
+const NearbySearchResponseSchema = z.object({
+  places: z.array(PlaceSchema).optional(),
 });
 
-const WalkScoreResponseSchema = z.object({
-  status: z.number(),
-  walkscore: z.number(),
-  description: z.string(),
-  updated: z.string().optional(),
-  ws_link: z.string().optional(),
-  transit: WalkScoreTransitSchema.optional(),
-  bike: WalkScoreBikeSchema.optional(),
-});
+type Place = z.infer<typeof PlaceSchema>;
 
-type WalkScoreResponse = z.infer<typeof WalkScoreResponseSchema>;
+const RAIL_TYPES = ['subway_station', 'train_station', 'light_rail_station'];
 
+/**
+ * Scores transit from stops and stations within about half a mile, using the
+ * same Google Places key as the amenities card. Rail counts for more than bus.
+ */
 @Injectable()
 export class TransitScoreService {
   async score(location: LocationContext): Promise<ScoreCard> {
-    const walkScoreData = await this.fetchWalkScore(location);
-    const score = this.rankTransitScore(walkScoreData);
-    const grade = this.rankGrade(score);
-    const summary = this.buildSummary(walkScoreData);
+    const stops = await this.fetchStops(location);
+    const score = this.rate(stops);
+    const rail = stops.filter((stop) => this.isRail(stop)).length;
 
-    return ScoreCardSchema.parse({
+    return {
       score,
-      grade,
-      summary,
-      metadata: walkScoreData,
-    });
+      grade: gradeFor(score),
+      summary: this.buildSummary(score, stops.length, rail),
+      metadata: {
+        source: 'Google Places',
+        radiusMeters: 800,
+        stopCount: stops.length,
+        railCount: rail,
+        stops: stops.map((stop) => stop.displayName?.text),
+      },
+    };
   }
 
-  private async fetchWalkScore(
-    location: LocationContext,
-  ): Promise<WalkScoreResponse> {
-    const apiKey = process.env.WALKSCORE_API_KEY;
+  /** 20 stops (the API's page size) with some rail reaches 10. */
+  rate(stops: Place[]): number {
+    if (stops.length === 0) return 1;
+    const rail = stops.filter((stop) => this.isRail(stop)).length;
+    return clampScore(1 + stops.length * 0.35 + Math.min(rail, 4) * 0.6);
+  }
+
+  private isRail(stop: Place): boolean {
+    return RAIL_TYPES.some((type) => stop.types?.includes(type));
+  }
+
+  private async fetchStops(location: LocationContext): Promise<Place[]> {
+    const apiKey = process.env.GOOGLE_GEOCODING_API_KEY;
     if (!apiKey) {
       throw new ServiceUnavailableException(
-        'Missing WALKSCORE_API_KEY environment variable',
+        'Transit data is temporarily unavailable',
       );
     }
 
-    const params = new URLSearchParams({
-      format: 'json',
-      address: location.formattedAddress,
-      lat: String(location.latitude),
-      lon: String(location.longitude),
-      transit: '1',
-      bike: '1',
-      wsapikey: apiKey,
-    });
-
     const response = await fetch(
-      `https://api.walkscore.com/score?${params.toString()}`,
+      'https://places.googleapis.com/v1/places:searchNearby',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask': 'places.displayName,places.types',
+        },
+        body: JSON.stringify({
+          includedTypes: [
+            'bus_stop',
+            'bus_station',
+            'transit_station',
+            ...RAIL_TYPES,
+          ],
+          maxResultCount: 20,
+          locationRestriction: {
+            circle: {
+              center: {
+                latitude: location.latitude,
+                longitude: location.longitude,
+              },
+              radius: 800,
+            },
+          },
+        }),
+      },
     );
 
     if (!response.ok) {
       throw new ServiceUnavailableException(
-        `Walk Score request failed with status ${response.status}`,
+        'Transit data is temporarily unavailable',
       );
     }
 
-    const payload = WalkScoreResponseSchema.parse(await response.json());
-
-    if (payload.status !== 1) {
-      throw new ServiceUnavailableException(
-        `Walk Score API returned non-success status ${payload.status}`,
-      );
-    }
-
-    return payload;
+    return NearbySearchResponseSchema.parse(await response.json()).places ?? [];
   }
 
-  private rankTransitScore(payload: WalkScoreResponse): number {
-    const weighted =
-      payload.walkscore * 0.45 +
-      (payload.transit?.score ?? payload.walkscore) * 0.35 +
-      (payload.bike?.score ?? payload.walkscore) * 0.2;
-
-    return Math.round((weighted / 10) * 10) / 10;
-  }
-
-  private rankGrade(score: number): string {
-    if (score >= 9) {
-      return 'A';
-    }
-    if (score >= 8) {
-      return 'B';
-    }
-    if (score >= 6.5) {
-      return 'C';
-    }
-    if (score >= 5) {
-      return 'D';
-    }
-
-    return 'F';
-  }
-
-  private buildSummary(payload: WalkScoreResponse): string {
-    const walk = payload.walkscore;
-    const transit = payload.transit?.score ?? 0;
-    const bike = payload.bike?.score ?? 0;
-
-    // --- Walk insight ---
-    let walkPhrase: string;
-
-    if (walk >= 90) {
-      walkPhrase = 'Walk everywhere, no car needed';
-    } else if (walk >= 70) {
-      walkPhrase = 'Great walking area, errands easily done';
-    } else if (walk >= 50) {
-      walkPhrase = 'Somewhat walkable, car still useful';
-    } else {
-      walkPhrase = 'Car required for most daily errands';
-    }
-
-    // --- Transit modifier ---
-    let transitPhrase = '';
-
-    if (transit >= 70) {
-      transitPhrase = ', strong transit access';
-    } else if (transit > 0 && transit < 40) {
-      transitPhrase = ', weak public transit options';
-    }
-
-    // --- Bike modifier ---
-    let bikePhrase = '';
-
-    if (bike >= 70) {
-      bikePhrase = ', cyclist-friendly neighborhood';
-    } else if (bike > 0 && bike < 40) {
-      bikePhrase = ', limited bike infrastructure';
-    }
-
-    const summary = `${walkPhrase}${transitPhrase}${bikePhrase}`
-      .trim()
-      .replace(/,+$/, '');
-
-    return summary.split(' ').slice(0, 10).join(' ').replace(/,+$/, '');
+  private buildSummary(score: number, stops: number, rail: number): string {
+    if (stops === 0) return 'Car needed, no transit stops nearby';
+    const railNote = rail > 0 ? ' including rail' : '';
+    if (score >= 8)
+      return `Excellent transit, ${stops}+ stops nearby${railNote}`;
+    if (score >= 5)
+      return `Decent transit, ${stops} stops within walking distance${railNote}`;
+    return `Limited transit, ${stops} stops within walking distance`;
   }
 }

@@ -33,8 +33,6 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
-      - key: WALKSCORE_API_KEY
-        sync: false
       - key: NOMINATIM_USER_AGENT
         value: NeighborIQ/1.0
       - key: ALERT_EMAIL

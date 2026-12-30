@@ -1,6 +1,7 @@
 import { CostScoreService } from './cost-score.service';
 import { DisasterScoreService } from './disaster-score.service';
 import { NightlifeScoreService } from './nightlife-score.service';
+import { TransitScoreService } from './transit-score.service';
 
 describe('rule-based scorers', () => {
   it('cost: cheaper rent scores higher, clamped to 1-10', () => {
@@ -26,6 +27,14 @@ describe('rule-based scorers', () => {
       types: ['bar', 'night_club'],
     }));
     expect(nightlife.rate(busy)).toBe(10);
+  });
+
+  it('transit: no stops is 1, rail counts extra', () => {
+    const transit = new TransitScoreService();
+    expect(transit.rate([])).toBe(1);
+    const bus = Array.from({ length: 10 }, () => ({ types: ['bus_stop'] }));
+    expect(transit.rate(bus)).toBe(4.5);
+    expect(transit.rate([...bus, { types: ['subway_station'] }])).toBe(5.4);
   });
 
   it('cost: reads the ZIP from a Google formatted address', () => {
