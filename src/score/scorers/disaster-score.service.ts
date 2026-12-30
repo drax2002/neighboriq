@@ -1,13 +1,11 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import Anthropic from '@anthropic-ai/sdk';
+import { Injectable } from '@nestjs/common';
+import { ClaudeService } from '../claude.service';
 import z from 'zod';
 import {
   LocationContext,
   ScoreCard,
   ScoreCardSchema,
 } from '../types/score.types';
-
-const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const DisasterDeclarationSchema = z.object({
   disasterNumber: z.number(),
@@ -31,18 +29,18 @@ type ParsedAddress = {
 
 @Injectable()
 export class DisasterScoreService {
+  constructor(private readonly claude: ClaudeService) {}
+
   async score(location: LocationContext): Promise<ScoreCard> {
     const declarations = await this.fetchDisasterDeclarations(location);
 
-    let response;
-    try {
-      response = await claude.messages.create({
-        model: 'claude-haiku-4-5',
-        max_tokens: 256,
-        messages: [
-          {
-            role: 'user',
-            content: `Analyze natural disaster risk for: ${location.formattedAddress}
+    const parsed = await this.claude.createJson('disaster', {
+      model: 'claude-haiku-4-5',
+      max_tokens: 256,
+      messages: [
+        {
+          role: 'user',
+          content: `Analyze natural disaster risk for: ${location.formattedAddress}
 
           FEMA disaster declaration history for this area:
           ${JSON.stringify(declarations).slice(0, 6000)}
@@ -62,34 +60,14 @@ export class DisasterScoreService {
             "grade": "A/B/C/D/F",
             "summary": "8-10 word summary of disaster risk"
           }`,
-          },
-        ],
-      });
-    } catch (err) {
-      new Logger('DisasterScore').error(`Claude call failed: ${err.message}`);
-      throw new ServiceUnavailableException('Disaster insight is temporarily unavailable');
-    }
+        },
+      ],
+    });
 
-    const textBlock = response.content
-      .filter((block) => block.type === 'text')
-      .at(-1);
-
-    if (!textBlock) {
-      throw new Error('');
-    }
-    // Extract JSON object even if Claude added prose around it
-    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
-
-    if (!jsonMatch) {
-      throw new Error(
-        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
-      );
-    }
-
-    const parsed = ScoreCardSchema.parse(JSON.parse(jsonMatch[0]));
+    const card = ScoreCardSchema.parse(parsed);
 
     return {
-      ...parsed,
+      ...card,
       metadata: declarations,
     };
   }

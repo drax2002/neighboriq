@@ -1,13 +1,15 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ClaudeService } from '../claude.service';
 import {
   LocationContext,
   ScoreCard,
   ScoreCardSchema,
 } from '../types/score.types';
 import z from 'zod';
-import Anthropic from '@anthropic-ai/sdk';
-
-const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const YelpBusinessSchema = z.object({
   name: z.string(),
@@ -23,11 +25,19 @@ const YelpResponseSchema = z.object({
 
 @Injectable()
 export class NightlifeScoreService {
+  constructor(private readonly claude: ClaudeService) {}
+
   async score(location: LocationContext): Promise<ScoreCard> {
     const yelpRes = await fetch(
       `https://api.yelp.com/v3/businesses/search?latitude=${location.latitude}&longitude=${location.longitude}&radius=1000&categories=bars,nightlife,clubs,cocktailbars,divebars,jazzandblues&limit=50&sort_by=rating`,
       { headers: { Authorization: `Bearer ${process.env.YELP_API_KEY}` } },
     );
+    if (!yelpRes.ok) {
+      new Logger('NightlifeScore').error(`Yelp call failed: ${yelpRes.status}`);
+      throw new ServiceUnavailableException(
+        'Nightlife data is temporarily unavailable',
+      );
+    }
     const yelpData = YelpResponseSchema.parse(await yelpRes.json());
 
     const businesses = yelpData.businesses.map((b) => ({
@@ -38,15 +48,13 @@ export class NightlifeScoreService {
       price: b.price ?? 'N/A',
     }));
 
-    let response;
-    try {
-      response = await claude.messages.create({
-        model: 'claude-haiku-4-5',
-        max_tokens: 1024,
-        messages: [
-          {
-            role: 'user',
-            content: `Analyze the nightlife scene near ${location.formattedAddress} based on these Yelp businesses within 1 mile:
+    const parsed = await this.claude.createJson('nightlife', {
+      model: 'claude-haiku-4-5',
+      max_tokens: 1024,
+      messages: [
+        {
+          role: 'user',
+          content: `Analyze the nightlife scene near ${location.formattedAddress} based on these Yelp businesses within 1 mile:
           ${JSON.stringify(businesses)}
 
           Consider:
@@ -71,34 +79,14 @@ export class NightlifeScoreService {
               "summary": string
             }
         `,
-          },
-        ],
-      });
-    } catch (err) {
-      new Logger('NightlifeScore').error(`Claude call failed: ${err.message}`);
-      throw new ServiceUnavailableException('Nightlife insight is temporarily unavailable');
-    }
+        },
+      ],
+    });
 
-    const textBlock = response.content
-      .filter((block) => block.type === 'text')
-      .at(-1);
-
-    if (!textBlock) {
-      throw new Error('');
-    }
-    // Extract JSON object even if Claude added prose around it
-    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
-
-    if (!jsonMatch) {
-      throw new Error(
-        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
-      );
-    }
-
-    const parsed = ScoreCardSchema.parse(JSON.parse(jsonMatch[0]));
+    const card = ScoreCardSchema.parse(parsed);
 
     return {
-      ...parsed,
+      ...card,
       metadata: yelpData,
     };
   }

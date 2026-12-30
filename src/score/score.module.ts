@@ -12,6 +12,7 @@ import { TransitScoreService } from './scorers/transit-score.service';
 import { ScoreController } from './score.controller';
 import { ScoreService } from './score.service';
 import { SummaryService } from './summary.service';
+import { ClaudeService } from './claude.service';
 import { AuthModule } from '../auth/auth.module';
 import { ScoreResult } from './entities/score-result.entity';
 
@@ -19,6 +20,7 @@ import { ScoreResult } from './entities/score-result.entity';
   imports: [AuthModule, TypeOrmModule.forFeature([ScoreResult])],
   controllers: [ScoreController],
   providers: [
+    ClaudeService,
     GeocodingService,
     AlternativesService,
     CrimeScoreService,

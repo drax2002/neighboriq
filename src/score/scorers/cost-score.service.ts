@@ -1,13 +1,15 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ClaudeService } from '../claude.service';
 import z from 'zod';
 import {
   LocationContext,
   ScoreCard,
   ScoreCardSchema,
 } from '../types/score.types';
-import Anthropic from '@anthropic-ai/sdk';
-
-const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const SubjectPropertySchema = z.object({
   id: z.string(),
@@ -42,6 +44,8 @@ const RentCastRentEstimateResponseSchema = z.object({
 
 @Injectable()
 export class CostScoreService {
+  constructor(private readonly claude: ClaudeService) {}
+
   async score(location: LocationContext): Promise<ScoreCard> {
     const url = `https://api.rentcast.io/v1/avm/rent/long-term?address=${encodeURIComponent(
       location.formattedAddress,
@@ -56,23 +60,25 @@ export class CostScoreService {
     });
 
     if (!rentResponse.ok) {
-      new Logger('CostScore').error(`Rentcast call failed: ${rentResponse.status}`);
-      throw new ServiceUnavailableException('Rent data is temporarily unavailable');
+      new Logger('CostScore').error(
+        `Rentcast call failed: ${rentResponse.status}`,
+      );
+      throw new ServiceUnavailableException(
+        'Rent data is temporarily unavailable',
+      );
     }
 
     const rentData = RentCastRentEstimateResponseSchema.parse(
       await rentResponse.json(),
     );
 
-    let response;
-    try {
-      response = await claude.messages.create({
-        model: 'claude-haiku-4-5',
-        max_tokens: 256,
-        messages: [
-          {
-            role: 'user',
-            content: `Analyze rental affordability for: ${location.formattedAddress}
+    const parsed = await this.claude.createJson('cost', {
+      model: 'claude-haiku-4-5',
+      max_tokens: 256,
+      messages: [
+        {
+          role: 'user',
+          content: `Analyze rental affordability for: ${location.formattedAddress}
 
           RentCast valuation data:
           ${JSON.stringify(rentData).slice(0, 6000)}
@@ -92,34 +98,14 @@ export class CostScoreService {
             "grade": "A/B/C/D/F",
             "summary": "7-8 word summary, e.g. Affordable, perfect for a single family"
           }`,
-          },
-        ],
-      });
-    } catch (err) {
-      new Logger('CostScore').error(`Claude call failed: ${err.message}`);
-      throw new ServiceUnavailableException('Cost insight is temporarily unavailable');
-    }
+        },
+      ],
+    });
 
-    const textBlock = response.content
-      .filter((block) => block.type === 'text')
-      .at(-1);
-
-    if (!textBlock) {
-      throw new Error('');
-    }
-    // Extract JSON object even if Claude added prose around it
-    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
-
-    if (!jsonMatch) {
-      throw new Error(
-        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
-      );
-    }
-
-    const parsed = ScoreCardSchema.parse(JSON.parse(jsonMatch[0]));
+    const card = ScoreCardSchema.parse(parsed);
 
     return {
-      ...parsed,
+      ...card,
       metadata: rentData,
     };
   }

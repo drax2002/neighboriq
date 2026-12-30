@@ -1,13 +1,11 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import Anthropic from '@anthropic-ai/sdk';
+import { Injectable } from '@nestjs/common';
+import { ClaudeService } from '../claude.service';
 import {
   LocationContext,
   ScoreCard,
   ScoreCardSchema,
 } from '../types/score.types';
 import z from 'zod';
-
-const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const MetadataInnerSchema = z.object({
   themes: z.string(),
@@ -27,17 +25,17 @@ const MetadataInnerSchema = z.object({
 
 @Injectable()
 export class CommunityScoreService {
+  constructor(private readonly claude: ClaudeService) {}
+
   async score(location: LocationContext): Promise<ScoreCard> {
-    let response;
-    try {
-      response = await claude.messages.create({
-        model: 'claude-haiku-4-5',
-        max_tokens: 1200,
-        tools: [{ type: 'web_search_20250305', name: 'web_search' }],
-        messages: [
-          {
-            role: 'user',
-            content: `
+    const parsed = await this.claude.createJson('community', {
+      model: 'claude-haiku-4-5',
+      max_tokens: 1200,
+      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      messages: [
+        {
+          role: 'user',
+          content: `
           You are analyzing community sentiment, neighborhood vibe, and local social feel for this address:
 
           ${location.formattedAddress}
@@ -84,35 +82,9 @@ export class CommunityScoreService {
           - verdict must be exactly one of: "Leaning positive", "Leaning neutral", "Leaning negative"
           - metadata is a nested JSON object, NOT a string
           `,
-          },
-        ],
-      });
-    } catch (err) {
-      new Logger('CommunityScore').error(`Claude call failed: ${err.message}`);
-      throw new ServiceUnavailableException('Community insight is temporarily unavailable');
-    }
-
-    const textBlock = response.content
-      .filter((block) => block.type === 'text')
-      .at(-1);
-
-    if (!textBlock) {
-      throw new Error('');
-    }
-    // Extract JSON object even if Claude added prose around it
-    const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error(
-        `Could not extract JSON from response: ${textBlock.text.slice(0, 300)}`,
-      );
-    }
-
-    const parsed = JSON.parse(jsonMatch[0]) as {
-      score: number;
-      grade: string;
-      summary: string;
-      metadata: unknown;
-    };
+        },
+      ],
+    });
 
     const metadataParsed = MetadataInnerSchema.safeParse(parsed.metadata);
 
